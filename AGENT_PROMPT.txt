@@ -1,0 +1,11 @@
+Du hast Terminal- und GitHub-Zugriff. Baue für mich eine unsignierte iOS-.ipa. Der Quellcode liegt in FokusTresor.zip (SwiftUI + RealityKit/ARKit, XcodeGen, GitHub-Actions-Workflow .github/workflows/build.yml auf macos-14). Erledige alles selbstständig, ohne Rückfragen, außer es fehlt ein Zugang.
+
+1. Entpacke FokusTresor.zip in einen Arbeitsordner und wechsle in den Ordner FokusTresor. Prüfe mit `ls -la`, dass project.yml, VaultFocus/App.swift und .github/workflows/build.yml existieren (der Ordner .github ist versteckt und MUSS mit ins Repo).
+2. `git init`, Branch `main`, alles committen.
+3. Lege per `gh repo create fokus-tresor --private --source=. --push` ein privates Repo an und pushe. Falls `gh` nicht eingeloggt ist, sag mir, dass ich `gh auth login` machen muss.
+4. Der Workflow „Build IPA" startet beim Push automatisch. Warte mit `gh run watch` auf das Ende (bei Bedarf vorher `gh run list`).
+5. Wenn der Build FEHLSCHLÄGT: lies `gh run view --log-failed`, behebe die Swift-/Xcode-/XcodeGen-Fehler in den Dateien (nur minimal nötige Änderungen, Design und Funktionen beibehalten), committe, pushe und wiederhole Schritt 4. Wiederhole das, bis der Build grün ist (maximal 10 Versuche). Zeige mir jeden gefundenen Fehler und die Korrektur kurz.
+6. Wenn der Build erfolgreich ist: `gh run download --name FokusTresor-ipa`, prüfe, dass FokusTresor.ipa existiert (`unzip -l FokusTresor.ipa | head`), und nenne mir den vollen Dateipfad.
+7. Gib mir am Ende die Anleitung: FokusTresor.ipa mit Sideloadly oder AltStore und meiner kostenlosen Apple-ID aufs iPhone installieren (die App ist unsigniert, die Signierung passiert dort; läuft 7 Tage, dann neu signieren). Danach auf dem iPhone unter Einstellungen > Allgemein > VPN & Geräteverwaltung dem Entwickler vertrauen, ggf. den Entwicklermodus aktivieren.
+
+Wichtig: Ändere keine Bundle-ID-Logik und keine Signing-Einstellungen im Workflow (CODE_SIGNING_ALLOWED=NO muss bleiben).
