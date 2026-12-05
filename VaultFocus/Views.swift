@@ -17,7 +17,6 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header.appear(0)
                     ring.appear(0.08)
-                    modeCard.appear(0.16)
                     lengthCard.appear(0.24)
                     PrimaryButton(title: "Tresor öffnen", icon: "lock.open.fill", sound: .open) { vault = true }
                         .appear(0.32)
@@ -44,7 +43,7 @@ struct HomeView: View {
                 Text("Handy sperren. Zeit zurückgewinnen.").foregroundColor(.gray).font(.footnote)
             }
             Spacer()
-            Text("🔥 \(s.streak)")
+            Label("\(s.streak)", systemImage: "flame.fill").foregroundColor(.orange)
                 .font(.headline)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
@@ -61,7 +60,7 @@ struct HomeView: View {
             VStack(spacing: 2) {
                 Text("\(s.today)").font(.system(size: 64, weight: .bold, design: .rounded))
                 Text("von \(s.goal) Min").foregroundColor(.gray)
-                Text("◎ Heutiger Fokus").font(.caption).foregroundColor(.gray).padding(.top, 4)
+                Label("Heutiger Fokus", systemImage: "scope").font(.caption).foregroundColor(.gray).padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity)
@@ -71,18 +70,6 @@ struct HomeView: View {
             withAnimation(.easeOut(duration: 1.0).delay(0.3)) { ringShown = true }
         }
         .onDisappear { ringShown = false }
-    }
-
-    private var modeCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Handy-Lage").foregroundColor(.gray).font(.subheadline)
-                HStack(spacing: 10) {
-                    Chip(title: "Display unten", selected: !s.faceUp) { withAnimation(.spring()) { s.faceUp = false } }
-                    Chip(title: "Display oben", selected: s.faceUp) { withAnimation(.spring()) { s.faceUp = true } }
-                }
-            }
-        }
     }
 
     private var lengthCard: some View {
@@ -124,8 +111,8 @@ struct HomeView: View {
 
     private var statsRow: some View {
         HStack(spacing: 12) {
-            Card { VStack(alignment: .leading) { Text("🔥"); Text("\(s.streak)").font(.title2.bold()); Text("Tage-Serie").foregroundColor(.gray).font(.caption) } }
-            Card { VStack(alignment: .leading) { Text("🕐"); Text(fmt(s.total)).font(.title2.bold()); Text("Gesamtfokus").foregroundColor(.gray).font(.caption) } }
+            Card { VStack(alignment: .leading) { Image(systemName: "flame.fill").foregroundColor(.orange); Text("\(s.streak)").font(.title2.bold()); Text("Tage-Serie").foregroundColor(.gray).font(.caption) } }
+            Card { VStack(alignment: .leading) { Image(systemName: "clock.fill").foregroundColor(.cyan); Text(fmt(s.total)).font(.title2.bold()); Text("Gesamtfokus").foregroundColor(.gray).font(.caption) } }
         }
     }
 }
@@ -190,9 +177,9 @@ struct ProgressTab: View {
     }
 
     private var achievementsCard: some View {
-        let a: [(String, String, Bool)] = [("⭐", "Erster Fokus", s.sessions.count >= 1), ("🔥", "3 Tage", s.best >= 3),
-                                           ("🔥", "7 Tage", s.best >= 7), ("🔥", "30 Tage", s.best >= 30),
-                                           ("✅", "10 Sitzungen", s.sessions.count >= 10), ("🏆", "Legende", s.total >= 3000)]
+        let a: [(String, String, Bool)] = [("star.fill", "Erster Fokus", s.sessions.count >= 1), ("flame.fill", "3 Tage", s.best >= 3),
+                                           ("flame.fill", "7 Tage", s.best >= 7), ("flame.fill", "30 Tage", s.best >= 30),
+                                           ("checkmark.seal.fill", "10 Sitzungen", s.sessions.count >= 10), ("trophy.fill", "Legende", s.total >= 3000)]
         return Card {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Erfolge").bold()
@@ -200,7 +187,7 @@ struct ProgressTab: View {
                     HStack(spacing: 14) {
                         ForEach(a, id: \.1) { x in
                             VStack {
-                                Text(x.0).font(.title2)
+                                Image(systemName: x.0).font(.title3)
                                     .frame(width: 54, height: 54)
                                     .background(Circle().fill(x.2 ? AnyShapeStyle(Theme.glow) : AnyShapeStyle(Color.white.opacity(0.1))))
                                 Text(x.1).font(.caption2)
@@ -267,15 +254,9 @@ struct SettingsView: View {
 
     private var modeCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Handy-Lage im Tresor").bold()
-                HStack(spacing: 10) {
-                    Chip(title: "Display unten", selected: !s.faceUp) { withAnimation(.spring()) { s.faceUp = false } }
-                    Chip(title: "Display oben", selected: s.faceUp) { withAnimation(.spring()) { s.faceUp = true } }
-                }
-                Text(s.faceUp
-                     ? "Lege das Handy beim Start mit dem Display nach oben in den AR-Tresor. Hebst du es länger als 3 Sekunden an, scheitert die Sitzung."
-                     : "Lege das Handy beim Start mit dem Display nach unten in den AR-Tresor. Hebst du es länger als 3 Sekunden an, scheitert die Sitzung.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("So funktioniert der Tresor").bold()
+                Text("Platziere den Tresor per AR auf deinem Tisch und lege das Handy hinein. Display oben oder unten ist egal. Die App prüft dauerhaft, ob das Handy am Tresor liegt. Verlässt es den Tresor länger als 3 Sekunden, scheitert die Sitzung.")
                     .font(.footnote).foregroundColor(.gray)
                 Text("Am Ende bekommst du eine Benachrichtigung.")
                     .font(.footnote).foregroundColor(.gray)

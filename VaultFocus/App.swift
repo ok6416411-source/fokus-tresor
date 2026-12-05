@@ -9,10 +9,6 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(goal, forKey: "goal") }
     }
     @Published var length = 15
-    /// false = Handy liegt mit dem Display nach unten, true = Display nach oben
-    @Published var faceUp: Bool = UserDefaults.standard.bool(forKey: "faceUp") {
-        didSet { UserDefaults.standard.set(faceUp, forKey: "faceUp") }
-    }
     @Published var soundOn: Bool = (UserDefaults.standard.object(forKey: "sound") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(soundOn, forKey: "sound") }
     }

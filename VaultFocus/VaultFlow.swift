@@ -19,15 +19,24 @@ func makeVault() -> ModelEntity {
     return root
 }
 
+final class ARInfo: ObservableObject {
+    @Published var placed = false
+    @Published var inside = false
+    @Published var tracking = false
+    var lastInside = false
+}
+
 struct ARBox: UIViewRepresentable {
     @Binding var placed: Bool
     var resetID: Int
+    var info: ARInfo
 
     func makeCoordinator() -> Coord { Coord(self) }
 
     func makeUIView(context: Context) -> ARView {
         let v = ARView(frame: .zero)
         let c = ARWorldTrackingConfiguration(); c.planeDetection = [.horizontal]; v.session.run(c)
+        v.session.delegate = context.coordinator
         let o = ARCoachingOverlayView(); o.session = v.session; o.goal = .horizontalPlane
         o.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(o)
         v.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coord.tap(_:))))
@@ -41,19 +50,35 @@ struct ARBox: UIViewRepresentable {
         if c.lastReset != resetID {
             c.lastReset = resetID
             if let a = c.anchor { v.scene.removeAnchor(a); c.anchor = nil }
-            c.placed = false
+            c.vault = nil; c.placed = false
+            info.placed = false; info.inside = false; info.tracking = false; info.lastInside = false
         }
     }
 
     static func dismantleUIView(_ v: ARView, coordinator: Coord) { v.session.pause() }
 
-    final class Coord: NSObject {
+    final class Coord: NSObject, ARSessionDelegate {
+        var vault: ModelEntity?
         var p: ARBox
         weak var view: ARView?
         var placed = false
         var anchor: AnchorEntity?
         var lastReset = 0
         init(_ p: ARBox) { self.p = p }
+
+        // Dauerhafte Prüfung: liegt das Handy (Kamera) am platzierten Tresor?
+        func session(_ session: ARSession, didUpdate frame: ARFrame) {
+            guard let m = vault else { return }
+            let t = frame.camera.transform.columns.3
+            let vp = m.position(relativeTo: nil)
+            let sc = max(0.5, m.scale(relativeTo: nil).x)
+            let dx = t.x - vp.x, dz = t.z - vp.z, dy = t.y - (vp.y - 0.025 * sc)
+            let inside = (dx * dx + dz * dz).squareRoot() < 0.16 * sc && dy > -0.06 && dy < 0.14
+            var tracking = false
+            if case .normal = frame.camera.trackingState { tracking = true }
+            if tracking { p.info.lastInside = inside }
+            if p.info.inside != inside || p.info.tracking != tracking { p.info.inside = inside; p.info.tracking = tracking }
+        }
 
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard let v = view, !placed,
@@ -69,10 +94,11 @@ struct ARBox: UIViewRepresentable {
                    relativeTo: m.parent, duration: 0.45, timingFunction: .easeOut)
             v.installGestures([.translation, .rotation, .scale], for: m)
             anchor = a
+            vault = m
             placed = true
             Sound.shared.play(.place)
             Feedback.impact(.medium)
-            DispatchQueue.main.async { self.p.placed = true }
+            DispatchQueue.main.async { self.p.placed = true; self.p.info.placed = true }
         }
     }
 }
@@ -91,6 +117,8 @@ struct VaultFlow: View {
     @State private var resetID = 0
     @State private var end = Date()
     @State private var left = 0
+    @StateObject private var info = ARInfo()
+    @State private var z = 0.0
     @State private var inPlace = false
     @State private var upSince: Date?
     @State private var liftLeft = 3
@@ -107,6 +135,8 @@ struct VaultFlow: View {
     var body: some View {
         ZStack {
             BG()
+            ARBox(placed: $placed, resetID: resetID, info: info).ignoresSafeArea()
+                .opacity(phase == .place ? 1 : 0).allowsHitTesting(phase == .place)
             content
             if phase == .ok { Confetti() }
         }
@@ -128,8 +158,7 @@ struct VaultFlow: View {
         case .place:
             placeView.transition(.opacity)
         case .wait:
-            ringView(store.faceUp ? "Lege dein Handy mit dem Display nach oben in den Tresor"
-                                  : "Lege dein Handy mit dem Display nach unten in den Tresor",
+            ringView("Lege dein Handy in den Tresor. Display oben oder unten ist egal.",
                      "\(minutes):00", 0, "lock.open.fill", tint: nil)
                 .transition(swap)
         case .run:
@@ -150,7 +179,6 @@ struct VaultFlow: View {
 
     private var placeView: some View {
         ZStack {
-            ARBox(placed: $placed, resetID: resetID).ignoresSafeArea()
             VStack(spacing: 12) {
                 Text(placed ? "Fokuszone platziert\nVerschieben, zoomen, drehen. Dann bestätigen." : "Tippe auf den Tisch, um den Tresor zu platzieren")
                     .multilineTextAlignment(.center)
@@ -206,7 +234,7 @@ struct VaultFlow: View {
 
     private var okView: some View {
         VStack(spacing: 20) {
-            Text("🎉").font(.system(size: 80)).scaleEffect(pulse ? 1.2 : 0.8)
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 80)).foregroundStyle(Theme.glow).scaleEffect(pulse ? 1.2 : 0.8)
             Text("Geschafft!").font(.largeTitle.bold())
             Text("\(minutes) Minuten Fokus gewonnen").foregroundColor(.gray)
             PrimaryButton(title: "Fertig", icon: "checkmark") { dismiss() }
@@ -217,9 +245,9 @@ struct VaultFlow: View {
 
     private var failView: some View {
         VStack(spacing: 20) {
-            Text("💥").font(.system(size: 80)).scaleEffect(pulse ? 1.1 : 0.9)
+            Image(systemName: "xmark.octagon.fill").font(.system(size: 80)).foregroundColor(.orange).scaleEffect(pulse ? 1.1 : 0.9)
             Text("Abgebrochen").font(.title.bold())
-            Text("Du hast das Handy angehoben.").foregroundColor(.gray)
+            Text("Das Handy hat den Tresor verlassen.").foregroundColor(.gray)
             PrimaryButton(title: "Schließen", icon: "xmark") { dismiss() }
                 .padding(.horizontal, 50)
                 .padding(.top, 10)
@@ -240,16 +268,20 @@ struct VaultFlow: View {
         go(.wait)
         UIApplication.shared.isIdleTimerDisabled = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        let wantUp = store.faceUp
         mm.deviceMotionUpdateInterval = 0.2
-        mm.startDeviceMotionUpdates(to: .main) { m, _ in
-            let z = m?.gravity.z ?? 0
-            // z ≈ +1: Display unten, z ≈ -1: Display oben
-            inPlace = wantUp ? (z < -0.8) : (z > 0.8)
-        }
+        mm.startDeviceMotionUpdates(to: .main) { m, _ in z = m?.gravity.z ?? 0 }
+    }
+
+    // Mit AR: dauerhaft prüfen, ob das Handy am Tresor liegt (Display oben/unten egal).
+    // Fällt das Tracking aus (Kamera verdeckt): war im Tresor und liegt weiter flach.
+    private func computeInPlace() -> Bool {
+        let flat = abs(z) > 0.8
+        if !info.placed { return flat }
+        return info.tracking ? info.inside : (info.lastInside && flat)
     }
 
     private func step() {
+        inPlace = computeInPlace()
         if phase == .wait, inPlace {
             end = Date().addingTimeInterval(Double(minutes) * 60)
             left = minutes * 60
@@ -259,7 +291,7 @@ struct VaultFlow: View {
             Sound.shared.play(.lock)
             Feedback.impact(.heavy)
             let c = UNMutableNotificationContent()
-            c.title = "Tresor geöffnet 🎉"
+            c.title = "Tresor geöffnet"
             c.body = "\(minutes) Minuten Fokus geschafft."
             c.sound = .default
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "end", content: c,

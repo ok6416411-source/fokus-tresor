@@ -12,7 +12,7 @@ targets:
       properties:
         CFBundleDisplayName: Fokus-Tresor
         NSCameraUsageDescription: Die Kamera wird für den AR-Tresor auf deinem Tisch benötigt.
-        NSMotionUsageDescription: Bewegungssensoren erkennen, ob dein Handy mit dem Display nach unten oder nach oben im Tresor liegt.
+        NSMotionUsageDescription: Bewegungssensoren erkennen, ob dein Handy mit dem Display im Tresor liegt.
         UILaunchScreen:
           UIColorName: LaunchBG
         UIRequiredDeviceCapabilities: [arkit]
