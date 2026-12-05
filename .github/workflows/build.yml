@@ -2,6 +2,10 @@ name: Build IPA
 on:
   push:
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -19,7 +23,9 @@ jobs:
           mkdir Payload
           cp -r build/Build/Products/Release-iphoneos/VaultFocus.app Payload/
           zip -r FokusTresor.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: FokusTresor-ipa
-          path: FokusTresor.ipa
+      - name: Create Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="build-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" FokusTresor.ipa --title "FokusTresor IPA $TAG" --notes "Unsigned IPA built from commit ${{ github.sha }}"
