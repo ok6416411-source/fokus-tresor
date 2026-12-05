@@ -24,6 +24,7 @@ final class ARInfo: ObservableObject {
     @Published var inside = false
     @Published var tracking = false
     var lastInside = false
+    var screenAnchor = UnitPoint.center
 }
 
 struct ARBox: UIViewRepresentable {
@@ -76,6 +77,9 @@ struct ARBox: UIViewRepresentable {
             let inside = (dx * dx + dz * dz).squareRoot() < 0.16 * sc && dy > -0.06 && dy < 0.14
             var tracking = false
             if case .normal = frame.camera.trackingState { tracking = true }
+            if let v = view, v.bounds.width > 0, let pt = v.project(vp) {
+                p.info.screenAnchor = UnitPoint(x: min(1, max(0, pt.x / v.bounds.width)), y: min(1, max(0, pt.y / v.bounds.height)))
+            }
             if tracking { p.info.lastInside = inside }
             if p.info.inside != inside || p.info.tracking != tracking { p.info.inside = inside; p.info.tracking = tracking }
         }
@@ -119,6 +123,10 @@ struct VaultFlow: View {
     @State private var left = 0
     @StateObject private var info = ARInfo()
     @State private var z = 0.0
+    @State private var diving = false
+    @State private var flash = 0.0
+    @State private var diveAnchor = UnitPoint.center
+    @State private var shock = true
     @State private var inPlace = false
     @State private var upSince: Date?
     @State private var liftLeft = 3
@@ -136,12 +144,22 @@ struct VaultFlow: View {
         ZStack {
             BG()
             ARBox(placed: $placed, resetID: resetID, info: info).ignoresSafeArea()
+                .scaleEffect(diving ? 7 : 1, anchor: diveAnchor)
+                .blur(radius: diving ? 14 : 0)
+                .animation(.easeIn(duration: 1.0), value: diving)
                 .opacity(phase == .place ? 1 : 0).allowsHitTesting(phase == .place)
+            if phase != .place || diving {
+                Tunnel(speed: phase == .place ? 1.3 : 0.12, strength: phase == .place ? 1 : 0.45).transition(.opacity)
+            }
             content
             if phase == .ok { Confetti() }
+            Color.white.opacity(flash).ignoresSafeArea().allowsHitTesting(false)
         }
         .onAppear { withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { pulse = true } }
         .onReceive(tick) { _ in step() }
+        .onChange(of: inPlace) { v in
+            if v { shock = false; DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.9)) { shock = true } } }
+        }
         .onDisappear {
             mm.stopDeviceMotionUpdates()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -180,7 +198,7 @@ struct VaultFlow: View {
     private var placeView: some View {
         ZStack {
             VStack(spacing: 12) {
-                Text(placed ? "Fokuszone platziert\nVerschieben, zoomen, drehen. Dann bestätigen." : "Tippe auf den Tisch, um den Tresor zu platzieren")
+                Text(placed ? "Fokuszone platziert\nVerschieben, zoomen, drehen. Dann eintauchen." : "Tippe auf den Tisch, um den Tresor zu platzieren")
                     .multilineTextAlignment(.center)
                     .padding()
                     .background(.ultraThinMaterial)
@@ -189,9 +207,10 @@ struct VaultFlow: View {
                 Spacer()
                 if placed {
                     VStack(spacing: 10) {
-                        PrimaryButton(title: "Tresor hier setzen", icon: "checkmark", sound: .lock) { startWait() }
+                        PrimaryButton(title: "In den Tresor eintauchen", icon: "arrow.down.to.line.compact", sound: .open) { startDive() }
                         GhostButton(title: "Neu platzieren", icon: "arrow.counterclockwise", sound: .select) {
                             placed = false
+                            diving = false
                             resetID += 1
                         }
                     }
@@ -209,6 +228,8 @@ struct VaultFlow: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
             .animation(.spring(response: 0.45, dampingFraction: 0.8), value: placed)
+            .opacity(diving ? 0 : 1)
+            .animation(.easeOut(duration: 0.3), value: diving)
         }
     }
 
@@ -216,6 +237,8 @@ struct VaultFlow: View {
         VStack(spacing: 28) {
             ZStack {
                 GlowRing(progress: progress, lineWidth: 12)
+                Circle().stroke(Theme.cyan, lineWidth: 3).frame(width: 240, height: 240)
+                    .scaleEffect(shock ? 2.2 : 0.7).opacity(shock ? 0 : 0.9)
                 Image(systemName: icon)
                     .font(.system(size: 54))
                     .foregroundStyle(Theme.glow)
@@ -262,6 +285,21 @@ struct VaultFlow: View {
 
     private func cancelTapped() {
         if phase == .run { askCancel = true } else { dismiss() }
+    }
+
+    // Eintauchen: Kamera zoomt in den platzierten Tresor, Tunnel, Blitz, dann Sitzung
+    private func startDive() {
+        diveAnchor = info.screenAnchor
+        withAnimation(.easeIn(duration: 1.0)) { diving = true }
+        for (i, d) in [0.0, 0.3, 0.55, 0.75, 0.9].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { Feedback.impact(i < 3 ? .medium : .heavy) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) { withAnimation(.easeIn(duration: 0.18)) { flash = 1 } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
+            Sound.shared.play(.lock)
+            startWait()
+            withAnimation(.easeOut(duration: 0.6)) { flash = 0 }
+        }
     }
 
     private func startWait() {

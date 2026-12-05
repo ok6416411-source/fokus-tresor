@@ -33,11 +33,6 @@ struct HomeView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "lock.shield.fill")
-                .font(.title2)
-                .foregroundStyle(Theme.glow)
-                .frame(width: 46, height: 46)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Fokus-Tresor").font(.title.bold())
                 Text("Handy sperren. Zeit zurückgewinnen.").foregroundColor(.gray).font(.footnote)
@@ -53,7 +48,7 @@ struct HomeView: View {
     private var ring: some View {
         ZStack {
             Circle()
-                .fill(RadialGradient(colors: [Color.blue.opacity(pulse ? 0.35 : 0.12), .clear], center: .center, startRadius: 20, endRadius: 150))
+                .fill(RadialGradient(colors: [Color.white.opacity(pulse ? 0.10 : 0.03), .clear], center: .center, startRadius: 20, endRadius: 150))
                 .frame(width: 300, height: 300)
             GlowRing(progress: ringShown ? Double(s.today) / Double(max(1, s.goal)) : 0)
                 .frame(width: 220, height: 220)

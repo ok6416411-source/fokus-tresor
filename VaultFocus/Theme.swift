@@ -6,7 +6,7 @@ enum Theme {
     static let indigo = Color(red: 0.45, green: 0.40, blue: 1.0)
     static let violet = Color(red: 0.85, green: 0.40, blue: 1.0)
     static let bg = Color(red: 0.02, green: 0.02, blue: 0.05)
-    static let glow = LinearGradient(colors: [cyan, indigo, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let glow = LinearGradient(colors: [cyan, Color(red: 0.35, green: 0.6, blue: 1.0)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 enum Feedback {
@@ -29,14 +29,12 @@ struct BG: View {
     @State private var drift = false
     var body: some View {
         ZStack {
-            Theme.bg
-            RadialGradient(colors: [Color(red: 0.2, green: 0.3, blue: 0.9).opacity(0.38), .clear],
-                           center: drift ? .top : .topLeading, startRadius: 10, endRadius: 460)
-            RadialGradient(colors: [Color(red: 0.7, green: 0.2, blue: 0.9).opacity(0.28), .clear],
-                           center: drift ? .bottom : .bottomTrailing, startRadius: 10, endRadius: 460)
+            Color.black
+            RadialGradient(colors: [Theme.cyan.opacity(0.13), .clear],
+                           center: drift ? .top : .topLeading, startRadius: 10, endRadius: 420)
         }
         .ignoresSafeArea()
-        .onAppear { withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) { drift = true } }
+        .onAppear { withAnimation(.easeInOut(duration: 8).repeatForever(autoreverses: true)) { drift = true } }
     }
 }
 
@@ -47,12 +45,8 @@ struct Card<C: View>: View {
     var body: some View {
         c.frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.07)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-            )
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
 }
 
@@ -106,7 +100,7 @@ struct PrimaryButton: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
             .background(Capsule().fill(Color.white))
-            .shadow(color: Theme.cyan.opacity(0.45), radius: 16, x: 0, y: 4)
+            .shadow(color: Color.white.opacity(0.18), radius: 14, x: 0, y: 4)
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
@@ -229,5 +223,29 @@ struct Confetti: View {
         }
         .allowsHitTesting(false)
         .onAppear { go = true }
+    }
+}
+
+// MARK: - Tunnel (Eintauchen in den Tresor)
+
+struct Tunnel: View {
+    var speed: Double
+    var strength: Double
+    var body: some View {
+        TimelineView(.animation) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate * speed
+            ZStack {
+                ForEach(0..<9, id: \.self) { i in
+                    let p = (t + Double(i) / 9).truncatingRemainder(dividingBy: 1)
+                    let q = CGFloat(p)
+                    RoundedRectangle(cornerRadius: 40 + 120 * q, style: .continuous)
+                        .stroke(Theme.cyan.opacity(p * (1 - p) * 4 * strength), lineWidth: 1 + 5 * q)
+                        .frame(width: 60 + 900 * q * q, height: 100 + 1500 * q * q)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
