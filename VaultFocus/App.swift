@@ -1,16 +1,30 @@
 import SwiftUI
 import UIKit
 
-struct Session: Codable { var date: Date; var minutes: Int; var tag: String? = nil }
+struct Session: Codable { var date: Date; var minutes: Int; var tag: String? = nil; var free: Bool? = nil }
+
+struct Reward {
+    var base = 0, goal = 0, streak = 0, streakDays = 0
+    var extended = false
+    var total: Int { base + goal + streak }
+}
 
 final class Store: ObservableObject {
     @Published var sessions: [Session] = []
     @Published var goal: Int = { let g = UserDefaults.standard.integer(forKey: "goal"); return g == 0 ? 120 : g }() {
         didSet { UserDefaults.standard.set(goal, forKey: "goal") }
     }
-    @Published var length: Int = { let g = UserDefaults.standard.integer(forKey: "len"); return g == 0 ? 15 : g }() {
+    @Published var length: Int = (UserDefaults.standard.object(forKey: "len") as? Int) ?? 15 {
         didSet { UserDefaults.standard.set(length, forKey: "len") }
     }
+    @Published var xp: Int = UserDefaults.standard.integer(forKey: "xp") {
+        didSet { UserDefaults.standard.set(xp, forKey: "xp") }
+    }
+    @Published var playerName: String = {
+        if let n = UserDefaults.standard.string(forKey: "pname") { return n }
+        let n = "Spieler\(Int.random(in: 100...999))"
+        UserDefaults.standard.set(n, forKey: "pname"); return n
+    }() { didSet { UserDefaults.standard.set(playerName, forKey: "pname") } }
     @Published var grace: Int = { let g = UserDefaults.standard.integer(forKey: "grace"); return g == 0 ? 3 : g }() {
         didSet { UserDefaults.standard.set(grace, forKey: "grace") }
     }
@@ -36,8 +50,30 @@ final class Store: ObservableObject {
     let cal = Calendar.current
     init() {
         if let d = UserDefaults.standard.data(forKey: "s"), let s = try? JSONDecoder().decode([Session].self, from: d) { sessions = s }
+        if UserDefaults.standard.object(forKey: "xp") == nil { xp = sessions.reduce(0) { $0 + 10 + $1.minutes * 3 } }
     }
-    func refreshReminders() { Reminders.refresh(today: today, goal: goal, enabled: remindOn, start: remindStart, end: remindEnd) }
+    var level: Int { Int((Double(xp) / 60).squareRoot()) + 1 }
+    var levelFloor: Int { 60 * (level - 1) * (level - 1) }
+    var levelNext: Int { 60 * level * level }
+    var levelProgress: Double { Double(xp - levelFloor) / Double(max(1, levelNext - levelFloor)) }
+    var rankName: String {
+        let r = [(1, "Neuling"), (3, "Fokus-Lehrling"), (6, "Tresorknacker"), (10, "Zen-Meister"), (15, "Legende")]
+        return r.last(where: { level >= $0.0 })?.1 ?? "Neuling"
+    }
+    func syncBoard() { let x = xp, st = streak, t = total, n = playerName; Task { @MainActor in await Backend.shared.sync(xp: x, streak: st, minutes: t, name: n) } }
+    /// XP: Tresor-Sitzung 10 + 3 pro Minute, Freemodus nur 1 pro Minute, Tagesziel +50, Serien-Bonus beim ersten Fokus des Tages
+    func award(minutes m: Int, free: Bool) -> Reward {
+        var r = Reward()
+        let before = today
+        sessions.append(Session(date: Date(), minutes: m, tag: tag, free: free)); save()
+        r.base = free ? max(1, m) : 10 + m * 3
+        if before < goal && today >= goal { r.goal = 50 }
+        if before == 0 { r.extended = true; r.streakDays = streak; r.streak = min(streak, 10) * 5 }
+        xp += r.total
+        syncBoard()
+        return r
+    }
+    func refreshReminders() { Reminders.refresh(today: today, goal: goal, enabled: remindOn, start: remindStart, end: remindEnd, streak: streak) }
     func add(_ m: Int) { sessions.append(Session(date: Date(), minutes: m, tag: tag)); save() }
     func delete(at i: Int) { guard sessions.indices.contains(i) else { return }; sessions.remove(at: i); save() }
     var tagTotals: [(String, Int)] { Store.tags.map { t in (t.0, sessions.filter { ($0.tag ?? "Sonstiges") == t.0 }.reduce(0) { $0 + $1.minutes }) } }
@@ -45,7 +81,7 @@ final class Store: ObservableObject {
         let f = ISO8601DateFormatter()
         return "Datum,Minuten,Kategorie\n" + sessions.map { "\(f.string(from: $0.date)),\($0.minutes),\($0.tag ?? "")" }.joined(separator: "\n")
     }
-    func reset() { sessions = []; save() }
+    func reset() { sessions = []; xp = 0; save() }
     func save() { if let d = try? JSONEncoder().encode(sessions) { UserDefaults.standard.set(d, forKey: "s") } }
     func minutes(on d: Date) -> Int { sessions.filter { cal.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.minutes } }
     func ago(_ i: Int) -> Date { cal.date(byAdding: .day, value: -i, to: Date())! }
@@ -70,7 +106,7 @@ final class Store: ObservableObject {
     }
 }
 
-enum AppTab: Hashable { case home, progress, settings }
+enum AppTab: Hashable { case home, progress, board, settings }
 
 @main struct FokusApp: App {
     @StateObject var store = Store()
@@ -85,6 +121,7 @@ enum AppTab: Hashable { case home, progress, settings }
             TabView(selection: $tab) {
                 HomeView().tabItem { Label("Start", systemImage: "lock.shield.fill") }.tag(AppTab.home)
                 ProgressTab().tabItem { Label("Fortschritt", systemImage: "chart.bar.fill") }.tag(AppTab.progress)
+                LeaderboardView().tabItem { Label("Rangliste", systemImage: "trophy.fill") }.tag(AppTab.board)
                 SettingsView().tabItem { Label("Einstellungen", systemImage: "gearshape.fill") }.tag(AppTab.settings)
             }
             .tint(.white)
@@ -94,7 +131,7 @@ enum AppTab: Hashable { case home, progress, settings }
                 Sound.shared.play(.tap)
                 Feedback.impact(.light)
             }
-            .onAppear { store.refreshReminders() }
+            .onAppear { store.refreshReminders(); store.syncBoard() }
             .onChange(of: scenePhase) { _ in store.refreshReminders() }
             .onChange(of: store.sessions.count) { _ in store.refreshReminders() }
             .onChange(of: store.goal) { _ in store.refreshReminders() }

@@ -127,6 +127,10 @@ struct VaultFlow: View {
     @State private var flash = 0.0
     @State private var diveAnchor = UnitPoint.center
     @State private var shock = true
+    @State private var reward = Reward()
+    @State private var doneMinutes = 0
+    @State private var startedAt = Date()
+    private var free: Bool { minutes == 0 }
     @State private var inPlace = false
     @State private var upSince: Date?
     @State private var liftLeft = 3
@@ -182,12 +186,13 @@ struct VaultFlow: View {
             placeView.transition(.opacity)
         case .wait:
             ringView("Lege dein Handy in den Tresor. Display oben oder unten ist egal.",
-                     "\(minutes):00", 0, "lock.open.fill", tint: nil)
+                     free ? "0:00" : "\(minutes):00", 0, "lock.open.fill", tint: nil)
                 .transition(swap)
         case .run:
-            ringView(inPlace ? "Tresor verschlossen" : "Leg das Handy zurück! Noch \(liftLeft) s",
+            ringView(free ? (inPlace ? "Freemodus: Die Zeit läuft. Nimm dein Handy heraus, um zu beenden." : "Sitzung endet in \(liftLeft) s")
+                          : (inPlace ? "Tresor verschlossen" : "Leg das Handy zurück! Noch \(liftLeft) s"),
                      String(format: "%d:%02d", left / 60, left % 60),
-                     1 - Double(left) / Double(max(1, minutes * 60)),
+                     free ? Double(left % 60) / 60 : 1 - Double(left) / Double(max(1, minutes * 60)),
                      inPlace ? "lock.fill" : "exclamationmark.triangle.fill",
                      tint: inPlace ? nil : Color.orange)
                 .transition(swap)
@@ -211,18 +216,12 @@ struct VaultFlow: View {
                     .padding(.top, 60)
                 Spacer()
                 if placed {
-                    VStack(spacing: 10) {
-                        GhostButton(title: "Manuell eintauchen", icon: "hand.tap", sound: .select) { startDive() }
-                        GhostButton(title: "Neu platzieren", icon: "arrow.counterclockwise", sound: .select) {
-                            placed = false
-                            diving = false
-                            resetID += 1
-                        }
+                    GhostButton(title: "Neu platzieren", icon: "arrow.counterclockwise", sound: .select) {
+                        placed = false
+                        diving = false
+                        resetID += 1
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    GhostButton(title: "Ohne AR starten", icon: "forward.fill", sound: .select) { startWait() }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 Button("Abbrechen") { Sound.shared.play(.tap); dismiss() }
                     .foregroundColor(.white)
@@ -255,27 +254,46 @@ struct VaultFlow: View {
                 .multilineTextAlignment(.center)
                 .foregroundColor(tint ?? Color.gray)
                 .padding(.horizontal)
-            GhostButton(title: "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }
+            GhostButton(title: free && phase == .run ? "Sitzung beenden" : "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }
                 .padding(.horizontal, 60)
         }
     }
 
     private var okView: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "checkmark.seal.fill").font(.system(size: 80)).foregroundStyle(Theme.glow).scaleEffect(pulse ? 1.2 : 0.8)
-            Text("Geschafft!").font(.largeTitle.bold())
-            Text("\(minutes) Minuten Fokus gewonnen").foregroundColor(.gray)
+        VStack(spacing: 14) {
+            if reward.extended {
+                FlameView(size: 96)
+                Text("\(reward.streakDays) Tage Serie").font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundColor(.orange)
+            } else {
+                Image(systemName: "checkmark.seal.fill").font(.system(size: 80)).foregroundStyle(Theme.glow).scaleEffect(pulse ? 1.2 : 0.8)
+            }
+            Text(free ? "Freemodus beendet" : "Geschafft!").font(.largeTitle.bold())
+            Text("\(doneMinutes) Minuten Fokus").foregroundColor(.gray)
+            Card {
+                VStack(spacing: 8) {
+                    xpRow(free ? "Freemodus (reduziert)" : "Sitzung", reward.base)
+                    if reward.goal > 0 { xpRow("Tagesziel erreicht", reward.goal) }
+                    if reward.streak > 0 { xpRow("Serien-Bonus", reward.streak) }
+                    Divider().background(Color.white.opacity(0.2))
+                    HStack { Text("Gesamt").bold(); Spacer(); Text("+\(reward.total) XP").font(.title3.bold()).foregroundColor(Theme.cyan) }
+                }
+            }
+            .padding(.horizontal, 30)
             PrimaryButton(title: "Fertig", icon: "checkmark") { dismiss() }
                 .padding(.horizontal, 50)
-                .padding(.top, 10)
+                .padding(.top, 6)
         }
+    }
+
+    private func xpRow(_ t: String, _ v: Int) -> some View {
+        HStack { Text(t).foregroundColor(.gray); Spacer(); Text("+\(v) XP").bold() }
     }
 
     private var failView: some View {
         VStack(spacing: 20) {
             Image(systemName: "xmark.octagon.fill").font(.system(size: 80)).foregroundColor(.orange).scaleEffect(pulse ? 1.1 : 0.9)
             Text("Abgebrochen").font(.title.bold())
-            Text("Das Handy hat den Tresor verlassen.").foregroundColor(.gray)
+            Text(free ? "Im Freemodus zählen erst volle Minuten." : "Das Handy hat den Tresor verlassen.").foregroundColor(.gray)
             PrimaryButton(title: "Schließen", icon: "xmark") { dismiss() }
                 .padding(.horizontal, 50)
                 .padding(.top, 10)
@@ -289,7 +307,7 @@ struct VaultFlow: View {
     }
 
     private func cancelTapped() {
-        if phase == .run { askCancel = true } else { dismiss() }
+        if phase == .run { if free { finishFree() } else { askCancel = true } } else { dismiss() }
     }
 
     // Eintauchen startet automatisch, sobald das Handy (Kamera) in den platzierten Tresor gelegt wird
@@ -333,22 +351,27 @@ struct VaultFlow: View {
         inPlace = computeInPlace()
         if phase == .place { tryDive() }
         if phase == .wait, inPlace {
+            startedAt = Date()
             end = Date().addingTimeInterval(Double(minutes) * 60)
-            left = minutes * 60
+            left = free ? 0 : minutes * 60
             upSince = nil
             liftLeft = store.grace
             go(.run)
             Sound.shared.play(.lock)
             Feedback.impact(.heavy)
+            if !free {
             let c = UNMutableNotificationContent()
             c.title = "Tresor geöffnet"
             c.body = "\(minutes) Minuten Fokus geschafft."
             c.sound = .default
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "end", content: c,
                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes * 60), repeats: false)))
+            }
         } else if phase == .run {
-            left = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
-            if left <= 0 { finish(true); return }
+            if free { left = Int(Date().timeIntervalSince(startedAt)) } else {
+                left = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
+                if left <= 0 { finish(true); return }
+            }
             if inPlace {
                 upSince = nil
                 liftLeft = store.grace
@@ -360,16 +383,18 @@ struct VaultFlow: View {
                 }
                 let el = Date().timeIntervalSince(upSince ?? Date())
                 liftLeft = max(0, store.grace - Int(el))
-                if el > Double(store.grace) { finish(false) }
+                if el > Double(store.grace) { if free { finishFree() } else { finish(false) } }
             }
         }
     }
+
+    private func finishFree() { finish(left >= 60) }
 
     private func finish(_ ok: Bool) {
         mm.stopDeviceMotionUpdates()
         UIApplication.shared.isIdleTimerDisabled = false
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["end"])
-        if ok { store.add(minutes) }
+        if ok { doneMinutes = free ? max(1, left / 60) : minutes; reward = store.award(minutes: doneMinutes, free: free) }
         Sound.shared.play(ok ? .success : .fail)
         Feedback.notify(ok ? .success : .error)
         go(ok ? .ok : .fail)

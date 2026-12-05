@@ -16,6 +16,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header.appear(0)
+                    streakHero.appear(0.04)
                     ring.appear(0.08)
                     lengthCard.appear(0.24)
                     tagCard.appear(0.28)
@@ -39,11 +40,44 @@ struct HomeView: View {
                 Text("Handy sperren. Zeit zurückgewinnen.").foregroundColor(.gray).font(.footnote)
             }
             Spacer()
-            Label("\(s.streak)", systemImage: "flame.fill").foregroundColor(.orange)
+            Label("\(s.xp)", systemImage: "bolt.fill").foregroundColor(Theme.cyan)
                 .font(.headline)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
         }
+    }
+
+    private var streakHero: some View {
+        let msg = s.today > 0 ? "Serie gesichert. Bis morgen!"
+            : (s.streak > 0 ? "Starte heute eine Sitzung, sonst verfällt deine Serie von \(s.streak) Tagen." : "Starte deine erste Serie mit einer Sitzung heute.")
+        return VStack(spacing: 14) {
+            HStack(spacing: 16) {
+                FlameView(size: 72, active: s.today > 0 || s.streak > 0)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(s.streak)").font(.system(size: 58, weight: .heavy, design: .rounded))
+                    Text(s.streak == 1 ? "Tag Serie" : "Tage Serie").font(.headline).foregroundColor(.orange)
+                }
+                Spacer()
+            }
+            HStack { ForEach(0..<7, id: \.self) { i in dayDot(6 - i) } }
+            Text(msg).font(.footnote).foregroundColor(s.today == 0 && s.streak > 0 ? .orange : .gray).multilineTextAlignment(.center)
+        }
+        .padding(18).frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(LinearGradient(colors: [Color.orange.opacity(0.28), Color.red.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.orange.opacity(0.5), lineWidth: 1.5))
+    }
+
+    private func dayDot(_ ago: Int) -> some View {
+        let done = s.minutes(on: s.ago(ago)) > 0
+        return VStack(spacing: 6) {
+            ZStack {
+                Circle().fill(done ? Color.orange : Color.white.opacity(0.08))
+                if done { Image(systemName: "checkmark").font(.caption.bold()).foregroundColor(.black) }
+            }
+            .frame(width: 30, height: 30)
+            .overlay(Circle().stroke(ago == 0 ? Color.white : Color.clear, lineWidth: 1.5))
+            Text(s.ago(ago).formatted(.dateTime.weekday(.narrow))).font(.caption2).foregroundColor(.gray)
+        }.frame(maxWidth: .infinity)
     }
 
     private var ring: some View {
@@ -71,16 +105,21 @@ struct HomeView: View {
     private var lengthCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Sitzungsdauer").foregroundColor(.gray).font(.subheadline)
+                Text("Sitzungsdauer in Minuten").foregroundColor(.gray).font(.subheadline)
                 HStack(spacing: 8) {
                     ForEach(presets, id: \.self) { m in
-                        Chip(title: "\(m) Min", selected: s.length == m) {
+                        Chip(title: "\(m)", selected: s.length == m) {
                             withAnimation(.spring()) { s.length = m; custom = false }
                         }
                     }
+                    Chip(title: "Frei", selected: s.length == 0) { withAnimation(.spring()) { s.length = 0; custom = false } }
+                }
+                if s.length == 0 {
+                    Text("Freemodus: Die Zeit läuft, bis du das Handy herausnimmst. Dafür gibt es weniger XP.")
+                        .font(.footnote).foregroundColor(.gray)
                 }
                 GhostButton(title: customTitle, icon: "slider.horizontal.3", sound: .select) {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { custom.toggle() }
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { if s.length == 0 { s.length = 15 }; custom.toggle() }
                 }
                 if custom {
                     Stepper("\(s.length) Minuten", value: $s.length, in: 1...240)
@@ -91,7 +130,7 @@ struct HomeView: View {
     }
 
     private var customTitle: String {
-        presets.contains(s.length) ? "Eigene Dauer" : "Eigene: \(s.length) Min"
+        (presets.contains(s.length) || s.length == 0) ? "Eigene Dauer" : "Eigene: \(s.length) Min"
     }
 
     private var tagCard: some View {
@@ -112,10 +151,14 @@ struct HomeView: View {
     private var rankCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
-                HStack { Text("Rang").foregroundColor(.gray); Spacer(); Text(s.rank.name).bold() }
-                GlowBar(progress: s.rank.progress)
-                Text(s.rank.progress >= 1 ? "Höchster Rang erreicht" : "Noch \(max(0, s.rank.next - s.total)) Min bis zum nächsten Rang")
-                    .font(.caption).foregroundColor(.gray)
+                HStack {
+                    Text("Level \(s.level)").bold()
+                    Text(s.rankName).foregroundColor(.gray)
+                    Spacer()
+                    Text("\(s.xp) XP").bold().foregroundColor(Theme.cyan)
+                }
+                GlowBar(progress: s.levelProgress)
+                Text("Noch \(max(0, s.levelNext - s.xp)) XP bis Level \(s.level + 1)").font(.caption).foregroundColor(.gray)
             }
         }
     }

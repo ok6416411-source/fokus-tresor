@@ -6,7 +6,7 @@ import UserNotifications
 enum Reminders {
     static let interval: TimeInterval = 90 * 60
 
-    static func refresh(today: Int, goal: Int, enabled: Bool, start: Int, end: Int) {
+    static func refresh(today: Int, goal: Int, enabled: Bool, start: Int, end: Int, streak: Int) {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { reqs in
             let old = reqs.map(\.identifier).filter { $0.hasPrefix("remind-") }
@@ -14,12 +14,30 @@ enum Reminders {
             guard enabled else { return }
             center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
                 guard granted else { return }
-                schedule(today: today, goal: goal, start: start, end: end)
+                schedule(today: today, goal: goal, start: start, end: end, streak: streak)
             }
         }
     }
 
-    private static func schedule(today: Int, goal: Int, start: Int, end endH: Int) {
+    /// Serien-Erinnerung um 20 Uhr: Deine Serie ist in Gefahr
+    private static func scheduleStreak(today: Int, streak: Int) {
+        if streak == 0 && today == 0 { return }
+        let cal = Calendar.current, now = Date(), sod = cal.startOfDay(for: now)
+        for day in 0..<3 {
+            let when = cal.date(byAdding: .day, value: day, to: sod)!.addingTimeInterval(20 * 3600)
+            if when <= now || (day == 0 && today > 0) { continue }
+            let c = UNMutableNotificationContent()
+            c.title = "Deine Serie ist in Gefahr"
+            c.body = day == 0 ? "Deine \(streak)-Tage-Serie endet heute Nacht. Eine kurze Sitzung rettet sie." : "Halte deine Serie am Leben. Starte eine Sitzung im Tresor."
+            c.sound = .default
+            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: when)
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "remind-streak-\(day)", content: c,
+                trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+        }
+    }
+
+    private static func schedule(today: Int, goal: Int, start: Int, end endH: Int, streak: Int) {
+        scheduleStreak(today: today, streak: streak)
         guard endH > start else { return }
         let cal = Calendar.current, now = Date(), sod = cal.startOfDay(for: now)
         var slots: [(Date, Int)] = []

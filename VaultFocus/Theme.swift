@@ -249,3 +249,19 @@ struct Tunnel: View {
         .allowsHitTesting(false)
     }
 }
+
+// MARK: - Serien-Flamme
+
+struct FlameView: View {
+    var size: CGFloat
+    var active: Bool = true
+    @State private var p = false
+    var body: some View {
+        Image(systemName: "flame.fill")
+            .font(.system(size: size))
+            .foregroundStyle(LinearGradient(colors: active ? [Color.yellow, Color.orange, Color.red] : [Color.gray, Color.gray.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: active ? Color.orange.opacity(p ? 0.9 : 0.35) : Color.clear, radius: p ? 22 : 8)
+            .scaleEffect(p ? 1.08 : 0.96)
+            .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { p = true } }
+    }
+}
