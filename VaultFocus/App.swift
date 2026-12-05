@@ -1,14 +1,29 @@
 import SwiftUI
 import UIKit
 
-struct Session: Codable { var date: Date; var minutes: Int }
+struct Session: Codable { var date: Date; var minutes: Int; var tag: String? = nil }
 
 final class Store: ObservableObject {
     @Published var sessions: [Session] = []
     @Published var goal: Int = { let g = UserDefaults.standard.integer(forKey: "goal"); return g == 0 ? 120 : g }() {
         didSet { UserDefaults.standard.set(goal, forKey: "goal") }
     }
-    @Published var length = 15
+    @Published var length: Int = { let g = UserDefaults.standard.integer(forKey: "len"); return g == 0 ? 15 : g }() {
+        didSet { UserDefaults.standard.set(length, forKey: "len") }
+    }
+    @Published var grace: Int = { let g = UserDefaults.standard.integer(forKey: "grace"); return g == 0 ? 3 : g }() {
+        didSet { UserDefaults.standard.set(grace, forKey: "grace") }
+    }
+    @Published var remindStart: Int = { let g = UserDefaults.standard.integer(forKey: "rs"); return g == 0 ? 8 : g }() {
+        didSet { UserDefaults.standard.set(remindStart, forKey: "rs") }
+    }
+    @Published var remindEnd: Int = { let g = UserDefaults.standard.integer(forKey: "re"); return g == 0 ? 22 : g }() {
+        didSet { UserDefaults.standard.set(remindEnd, forKey: "re") }
+    }
+    @Published var tag: String = UserDefaults.standard.string(forKey: "tag") ?? "Arbeit" {
+        didSet { UserDefaults.standard.set(tag, forKey: "tag") }
+    }
+    static let tags: [(String, String)] = [("Arbeit", "briefcase.fill"), ("Lernen", "book.fill"), ("Lesen", "text.book.closed.fill"), ("Sport", "figure.run"), ("Sonstiges", "circle.grid.2x2.fill")]
     @Published var remindOn: Bool = (UserDefaults.standard.object(forKey: "remind") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(remindOn, forKey: "remind") }
     }
@@ -22,8 +37,14 @@ final class Store: ObservableObject {
     init() {
         if let d = UserDefaults.standard.data(forKey: "s"), let s = try? JSONDecoder().decode([Session].self, from: d) { sessions = s }
     }
-    func refreshReminders() { Reminders.refresh(today: today, goal: goal, enabled: remindOn) }
-    func add(_ m: Int) { sessions.append(Session(date: Date(), minutes: m)); save() }
+    func refreshReminders() { Reminders.refresh(today: today, goal: goal, enabled: remindOn, start: remindStart, end: remindEnd) }
+    func add(_ m: Int) { sessions.append(Session(date: Date(), minutes: m, tag: tag)); save() }
+    func delete(at i: Int) { guard sessions.indices.contains(i) else { return }; sessions.remove(at: i); save() }
+    var tagTotals: [(String, Int)] { Store.tags.map { t in (t.0, sessions.filter { ($0.tag ?? "Sonstiges") == t.0 }.reduce(0) { $0 + $1.minutes }) } }
+    var csv: String {
+        let f = ISO8601DateFormatter()
+        return "Datum,Minuten,Kategorie\n" + sessions.map { "\(f.string(from: $0.date)),\($0.minutes),\($0.tag ?? "")" }.joined(separator: "\n")
+    }
     func reset() { sessions = []; save() }
     func save() { if let d = try? JSONEncoder().encode(sessions) { UserDefaults.standard.set(d, forKey: "s") } }
     func minutes(on d: Date) -> Int { sessions.filter { cal.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.minutes } }
@@ -78,6 +99,8 @@ enum AppTab: Hashable { case home, progress, settings }
             .onChange(of: store.sessions.count) { _ in store.refreshReminders() }
             .onChange(of: store.goal) { _ in store.refreshReminders() }
             .onChange(of: store.remindOn) { _ in store.refreshReminders() }
+            .onChange(of: store.remindStart) { _ in store.refreshReminders() }
+            .onChange(of: store.remindEnd) { _ in store.refreshReminders() }
         }
     }
 }

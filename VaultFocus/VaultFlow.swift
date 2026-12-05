@@ -336,7 +336,7 @@ struct VaultFlow: View {
             end = Date().addingTimeInterval(Double(minutes) * 60)
             left = minutes * 60
             upSince = nil
-            liftLeft = 3
+            liftLeft = store.grace
             go(.run)
             Sound.shared.play(.lock)
             Feedback.impact(.heavy)
@@ -351,7 +351,7 @@ struct VaultFlow: View {
             if left <= 0 { finish(true); return }
             if inPlace {
                 upSince = nil
-                liftLeft = 3
+                liftLeft = store.grace
             } else {
                 if upSince == nil {
                     upSince = Date()
@@ -359,8 +359,8 @@ struct VaultFlow: View {
                     Feedback.notify(.warning)
                 }
                 let el = Date().timeIntervalSince(upSince ?? Date())
-                liftLeft = max(0, 3 - Int(el))
-                if el > 3 { finish(false) }
+                liftLeft = max(0, store.grace - Int(el))
+                if el > Double(store.grace) { finish(false) }
             }
         }
     }

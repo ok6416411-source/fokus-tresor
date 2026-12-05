@@ -18,6 +18,7 @@ struct HomeView: View {
                     header.appear(0)
                     ring.appear(0.08)
                     lengthCard.appear(0.24)
+                    tagCard.appear(0.28)
                     PrimaryButton(title: "Tresor öffnen", icon: "lock.open.fill", sound: .open) { vault = true }
                         .appear(0.32)
                     rankCard.appear(0.4)
@@ -93,6 +94,21 @@ struct HomeView: View {
         presets.contains(s.length) ? "Eigene Dauer" : "Eigene: \(s.length) Min"
     }
 
+    private var tagCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Kategorie").foregroundColor(.gray).font(.subheadline)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Store.tags, id: \.0) { t in
+                            Chip(title: t.0, selected: s.tag == t.0) { withAnimation(.spring()) { s.tag = t.0 } }.frame(width: 96)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private var rankCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -126,8 +142,11 @@ struct ProgressTab: View {
                     Text("Fortschritt").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).appear(0)
                     grid.appear(0.08)
                     weekCard.appear(0.16)
-                    achievementsCard.appear(0.24)
+                    heatCard.appear(0.2)
+                    tagStatsCard.appear(0.24)
+                    achievementsCard.appear(0.28)
                     totalsCard.appear(0.32)
+                    historyCard.appear(0.36)
                 }
                 .padding(20)
             }
@@ -195,6 +214,68 @@ struct ProgressTab: View {
         }
     }
 
+    private var heatCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Letzte 5 Wochen").bold()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
+                    ForEach(Array((0..<35).reversed()), id: \.self) { i in
+                        let m = s.minutes(on: s.ago(i))
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(m == 0 ? Color.white.opacity(0.06) : Theme.cyan.opacity(0.25 + 0.75 * min(1, Double(m) / Double(max(1, s.goal)))))
+                            .aspectRatio(1, contentMode: .fit)
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(i == 0 ? Color.white : Color.clear, lineWidth: 1.5))
+                    }
+                }
+                Text("Je heller, desto näher am Tagesziel. Weißer Rand: heute.").font(.caption).foregroundColor(.gray)
+            }
+        }
+    }
+
+    private var tagStatsCard: some View {
+        let mx = max(1, s.tagTotals.map { $0.1 }.max() ?? 1)
+        return Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Nach Kategorie").bold()
+                ForEach(Store.tags, id: \.0) { t in
+                    let m = s.tagTotals.first(where: { $0.0 == t.0 })?.1 ?? 0
+                    HStack(spacing: 10) {
+                        Image(systemName: t.1).frame(width: 22).foregroundColor(Theme.cyan)
+                        Text(t.0).font(.subheadline).frame(width: 78, alignment: .leading)
+                        GeometryReader { g in
+                            Capsule().fill(Theme.glow).frame(width: max(4, g.size.width * CGFloat(m) / CGFloat(mx)))
+                        }.frame(height: 8)
+                        Text(fmt(m)).font(.caption).foregroundColor(.gray).frame(width: 56, alignment: .trailing)
+                    }
+                }
+            }
+        }
+    }
+
+    private var historyCard: some View {
+        let items = Array(Array(s.sessions.enumerated()).reversed().prefix(10))
+        return Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Verlauf").bold()
+                if items.isEmpty { Text("Noch keine Sitzungen.").font(.footnote).foregroundColor(.gray) }
+                ForEach(items, id: \.offset) { item in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(item.element.minutes) Min, \(item.element.tag ?? "Sonstiges")").font(.subheadline)
+                            Text(item.element.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundColor(.gray)
+                        }
+                        Spacer()
+                        Button {
+                            withAnimation { s.delete(at: item.offset) }
+                            Sound.shared.play(.warn); Feedback.notify(.warning)
+                        } label: { Image(systemName: "trash").foregroundColor(Color.red.opacity(0.8)).padding(8) }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
     private var totalsCard: some View {
         Card {
             VStack(spacing: 10) {
@@ -224,8 +305,11 @@ struct SettingsView: View {
                 VStack(spacing: 14) {
                     Text("Einstellungen").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).appear(0)
                     goalCard.appear(0.08)
-                    modeCard.appear(0.16)
+                    reminderCard.appear(0.12)
+                    graceCard.appear(0.16)
+                    modeCard.appear(0.2)
                     feedbackCard.appear(0.24)
+                    exportCard.appear(0.28)
                     dangerCard.appear(0.32)
                 }
                 .padding(20)
@@ -251,7 +335,7 @@ struct SettingsView: View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 Text("So funktioniert der Tresor").bold()
-                Text("Platziere den Tresor per AR auf deinem Tisch und lege das Handy hinein. Display oben oder unten ist egal. Die App prüft dauerhaft, ob das Handy am Tresor liegt. Verlässt es den Tresor länger als 3 Sekunden, scheitert die Sitzung.")
+                Text("Platziere den Tresor per AR auf deinem Tisch und lege das Handy hinein. Display oben oder unten ist egal. Die App prüft dauerhaft, ob das Handy am Tresor liegt. Verlässt es den Tresor länger als \(s.grace) Sekunden, scheitert die Sitzung.")
                     .font(.footnote).foregroundColor(.gray)
                 Text("Am Ende bekommst du eine Benachrichtigung.")
                     .font(.footnote).foregroundColor(.gray)
@@ -268,6 +352,27 @@ struct SettingsView: View {
             }
         }
         .onChange(of: s.soundOn) { _ in Sound.shared.play(.select) }
+    }
+
+    private var reminderCard: some View {
+        Card {
+            VStack(spacing: 8) {
+                Stepper("Erinnerungen ab \(s.remindStart) Uhr", value: $s.remindStart, in: 5...20)
+                Stepper("Erinnerungen bis \(s.remindEnd) Uhr", value: $s.remindEnd, in: 12...23)
+            }
+        }
+    }
+
+    private var graceCard: some View {
+        Card { Stepper("Toleranz beim Anheben: \(s.grace) s", value: $s.grace, in: 2...15) }
+    }
+
+    private var exportCard: some View {
+        ShareLink(item: s.csv) {
+            Label("Daten exportieren (CSV)", systemImage: "square.and.arrow.up")
+                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14)
+                .background(Capsule().fill(Color.white.opacity(0.08))).foregroundColor(.white)
+        }
     }
 
     private var dangerCard: some View {

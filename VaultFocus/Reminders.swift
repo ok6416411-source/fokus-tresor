@@ -6,7 +6,7 @@ import UserNotifications
 enum Reminders {
     static let interval: TimeInterval = 90 * 60
 
-    static func refresh(today: Int, goal: Int, enabled: Bool) {
+    static func refresh(today: Int, goal: Int, enabled: Bool, start: Int, end: Int) {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { reqs in
             let old = reqs.map(\.identifier).filter { $0.hasPrefix("remind-") }
@@ -14,25 +14,26 @@ enum Reminders {
             guard enabled else { return }
             center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
                 guard granted else { return }
-                schedule(today: today, goal: goal)
+                schedule(today: today, goal: goal, start: start, end: end)
             }
         }
     }
 
-    private static func schedule(today: Int, goal: Int) {
+    private static func schedule(today: Int, goal: Int, start: Int, end endH: Int) {
+        guard endH > start else { return }
         let cal = Calendar.current, now = Date(), sod = cal.startOfDay(for: now)
         var slots: [(Date, Int)] = []
         for day in 0..<3 {
             let base = cal.date(byAdding: .day, value: day, to: sod)!
-            let end = base.addingTimeInterval(22 * 3600)
+            let end = base.addingTimeInterval(Double(endH) * 3600)
             var d: Date
             let remaining: Int
             if day == 0 {
                 if today >= goal { continue }
-                d = max(now.addingTimeInterval(interval), base.addingTimeInterval(8 * 3600))
+                d = max(now.addingTimeInterval(interval), base.addingTimeInterval(Double(start) * 3600))
                 remaining = goal - today
             } else {
-                d = base.addingTimeInterval(9 * 3600)
+                d = base.addingTimeInterval(Double(start) * 3600)
                 remaining = goal
             }
             while d <= end { slots.append((d, remaining)); d = d.addingTimeInterval(interval) }
