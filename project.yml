@@ -22,3 +22,14 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
+schemes:
+  VaultFocus:
+    build:
+      targets:
+        VaultFocus: all
+    run:
+      config: Release
+    test:
+      config: Debug
+    archive:
+      config: Release
