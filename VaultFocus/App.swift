@@ -9,6 +9,9 @@ final class Store: ObservableObject {
         didSet { UserDefaults.standard.set(goal, forKey: "goal") }
     }
     @Published var length = 15
+    @Published var remindOn: Bool = (UserDefaults.standard.object(forKey: "remind") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(remindOn, forKey: "remind") }
+    }
     @Published var soundOn: Bool = (UserDefaults.standard.object(forKey: "sound") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(soundOn, forKey: "sound") }
     }
@@ -19,6 +22,7 @@ final class Store: ObservableObject {
     init() {
         if let d = UserDefaults.standard.data(forKey: "s"), let s = try? JSONDecoder().decode([Session].self, from: d) { sessions = s }
     }
+    func refreshReminders() { Reminders.refresh(today: today, goal: goal, enabled: remindOn) }
     func add(_ m: Int) { sessions.append(Session(date: Date(), minutes: m)); save() }
     func reset() { sessions = []; save() }
     func save() { if let d = try? JSONEncoder().encode(sessions) { UserDefaults.standard.set(d, forKey: "s") } }
@@ -50,6 +54,7 @@ enum AppTab: Hashable { case home, progress, settings }
 @main struct FokusApp: App {
     @StateObject var store = Store()
     @State private var tab = AppTab.home
+    @Environment(\.scenePhase) private var scenePhase
     init() {
         UITabBar.appearance().backgroundColor = UIColor(white: 0.05, alpha: 0.9)
         _ = Sound.shared
@@ -68,6 +73,11 @@ enum AppTab: Hashable { case home, progress, settings }
                 Sound.shared.play(.tap)
                 Feedback.impact(.light)
             }
+            .onAppear { store.refreshReminders() }
+            .onChange(of: scenePhase) { _ in store.refreshReminders() }
+            .onChange(of: store.sessions.count) { _ in store.refreshReminders() }
+            .onChange(of: store.goal) { _ in store.refreshReminders() }
+            .onChange(of: store.remindOn) { _ in store.refreshReminders() }
         }
     }
 }

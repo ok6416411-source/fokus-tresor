@@ -155,7 +155,12 @@ struct VaultFlow: View {
             if phase == .ok { Confetti() }
             Color.white.opacity(flash).ignoresSafeArea().allowsHitTesting(false)
         }
-        .onAppear { withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { pulse = true } }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { pulse = true }
+            mm.deviceMotionUpdateInterval = 0.2
+            mm.startDeviceMotionUpdates(to: .main) { m, _ in z = m?.gravity.z ?? 0 }
+        }
+        .onChange(of: info.inside) { _ in tryDive() }
         .onReceive(tick) { _ in step() }
         .onChange(of: inPlace) { v in
             if v { shock = false; DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.9)) { shock = true } } }
@@ -198,7 +203,7 @@ struct VaultFlow: View {
     private var placeView: some View {
         ZStack {
             VStack(spacing: 12) {
-                Text(placed ? "Fokuszone platziert\nVerschieben, zoomen, drehen. Dann eintauchen." : "Tippe auf den Tisch, um den Tresor zu platzieren")
+                Text(placed ? "Fokuszone platziert\nVerschieben, zoomen, drehen. Lege dann dein Handy in den Tresor, um einzutauchen." : "Tippe auf den Tisch, um den Tresor zu platzieren")
                     .multilineTextAlignment(.center)
                     .padding()
                     .background(.ultraThinMaterial)
@@ -207,7 +212,7 @@ struct VaultFlow: View {
                 Spacer()
                 if placed {
                     VStack(spacing: 10) {
-                        PrimaryButton(title: "In den Tresor eintauchen", icon: "arrow.down.to.line.compact", sound: .open) { startDive() }
+                        GhostButton(title: "Manuell eintauchen", icon: "hand.tap", sound: .select) { startDive() }
                         GhostButton(title: "Neu platzieren", icon: "arrow.counterclockwise", sound: .select) {
                             placed = false
                             diving = false
@@ -287,6 +292,12 @@ struct VaultFlow: View {
         if phase == .run { askCancel = true } else { dismiss() }
     }
 
+    // Eintauchen startet automatisch, sobald das Handy (Kamera) in den platzierten Tresor gelegt wird
+    private func tryDive() {
+        guard phase == .place, placed, info.placed, !diving, computeInPlace() else { return }
+        startDive()
+    }
+
     // Eintauchen: Kamera zoomt in den platzierten Tresor, Tunnel, Blitz, dann Sitzung
     private func startDive() {
         diveAnchor = info.screenAnchor
@@ -320,6 +331,7 @@ struct VaultFlow: View {
 
     private func step() {
         inPlace = computeInPlace()
+        if phase == .place { tryDive() }
         if phase == .wait, inPlace {
             end = Date().addingTimeInterval(Double(minutes) * 60)
             left = minutes * 60

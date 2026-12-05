@@ -264,6 +264,7 @@ struct SettingsView: View {
             VStack(spacing: 6) {
                 Toggle("Sounds", isOn: $s.soundOn).tint(Theme.cyan)
                 Toggle("Vibration", isOn: $s.hapticOn).tint(Theme.cyan)
+                Toggle("Erinnerung alle 1,5 Std bis zum Tagesziel", isOn: $s.remindOn).tint(Theme.cyan)
             }
         }
         .onChange(of: s.soundOn) { _ in Sound.shared.play(.select) }

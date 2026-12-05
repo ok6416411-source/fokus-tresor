@@ -1,0 +1,51 @@
+import Foundation
+import UserNotifications
+
+/// Erinnerung alle 1,5 Stunden (8 bis 22 Uhr), solange das Tagesziel nicht erreicht ist.
+/// Wird bei jedem Start, Wechsel in den Hintergrund und nach jeder Sitzung neu geplant.
+enum Reminders {
+    static let interval: TimeInterval = 90 * 60
+
+    static func refresh(today: Int, goal: Int, enabled: Bool) {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { reqs in
+            let old = reqs.map(\.identifier).filter { $0.hasPrefix("remind-") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            guard enabled else { return }
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                guard granted else { return }
+                schedule(today: today, goal: goal)
+            }
+        }
+    }
+
+    private static func schedule(today: Int, goal: Int) {
+        let cal = Calendar.current, now = Date(), sod = cal.startOfDay(for: now)
+        var slots: [(Date, Int)] = []
+        for day in 0..<3 {
+            let base = cal.date(byAdding: .day, value: day, to: sod)!
+            let end = base.addingTimeInterval(22 * 3600)
+            var d: Date
+            let remaining: Int
+            if day == 0 {
+                if today >= goal { continue }
+                d = max(now.addingTimeInterval(interval), base.addingTimeInterval(8 * 3600))
+                remaining = goal - today
+            } else {
+                d = base.addingTimeInterval(9 * 3600)
+                remaining = goal
+            }
+            while d <= end { slots.append((d, remaining)); d = d.addingTimeInterval(interval) }
+        }
+        for (i, s) in slots.enumerated() {
+            let c = UNMutableNotificationContent()
+            c.title = "Zeit für den Tresor"
+            c.body = "Noch \(s.1) Min bis zu deinem Tagesziel. Lege dein Handy weg und fokussiere dich."
+            c.sound = .default
+            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: s.0)
+            UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: "remind-\(i)", content: c,
+                trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+        }
+    }
+}
