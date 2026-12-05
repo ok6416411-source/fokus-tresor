@@ -67,7 +67,7 @@ struct Card<C: View>: View {
 @main struct FokusApp: App {
     @StateObject var store = Store()
     init() { UITabBar.appearance().backgroundColor = UIColor(white: 0.05, alpha: 0.9) }
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup {
             TabView {
                 HomeView().tabItem { Label("Start", systemImage: "lock.shield.fill") }
