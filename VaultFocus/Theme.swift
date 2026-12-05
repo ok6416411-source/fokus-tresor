@@ -1,0 +1,233 @@
+import SwiftUI
+import UIKit
+
+enum Theme {
+    static let cyan = Color(red: 0.40, green: 0.90, blue: 1.0)
+    static let indigo = Color(red: 0.45, green: 0.40, blue: 1.0)
+    static let violet = Color(red: 0.85, green: 0.40, blue: 1.0)
+    static let bg = Color(red: 0.02, green: 0.02, blue: 0.05)
+    static let glow = LinearGradient(colors: [cyan, indigo, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+}
+
+enum Feedback {
+    static var hapticOn: Bool { (UserDefaults.standard.object(forKey: "haptic") as? Bool) ?? true }
+    static func impact(_ s: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
+        guard hapticOn else { return }
+        UIImpactFeedbackGenerator(style: s).impactOccurred()
+    }
+    static func notify(_ t: UINotificationFeedbackGenerator.FeedbackType) {
+        guard hapticOn else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(t)
+    }
+}
+
+func fmt(_ m: Int) -> String { m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m" }
+
+// MARK: - Hintergrund
+
+struct BG: View {
+    @State private var drift = false
+    var body: some View {
+        ZStack {
+            Theme.bg
+            RadialGradient(colors: [Color(red: 0.2, green: 0.3, blue: 0.9).opacity(0.38), .clear],
+                           center: drift ? .top : .topLeading, startRadius: 10, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.7, green: 0.2, blue: 0.9).opacity(0.28), .clear],
+                           center: drift ? .bottom : .bottomTrailing, startRadius: 10, endRadius: 460)
+        }
+        .ignoresSafeArea()
+        .onAppear { withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) { drift = true } }
+    }
+}
+
+// MARK: - Karte
+
+struct Card<C: View>: View {
+    @ViewBuilder var c: C
+    var body: some View {
+        c.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.07)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+            )
+    }
+}
+
+// MARK: - Einblend-Animation (rein beim Erscheinen, raus beim Verlassen)
+
+struct Appear: ViewModifier {
+    let delay: Double
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 22)
+            .scaleEffect(shown ? 1 : 0.96)
+            .onAppear { withAnimation(.spring(response: 0.55, dampingFraction: 0.82).delay(delay)) { shown = true } }
+            .onDisappear { shown = false }
+    }
+}
+
+extension View {
+    func appear(_ delay: Double = 0) -> some View { modifier(Appear(delay: delay)) }
+}
+
+// MARK: - Buttons (ganze Fläche tippbar)
+
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+struct PrimaryButton: View {
+    let title: String
+    var icon: String? = nil
+    var sound: SoundName = .tap
+    let action: () -> Void
+    var body: some View {
+        Button {
+            Sound.shared.play(sound)
+            Feedback.impact(.heavy)
+            action()
+        } label: {
+            HStack(spacing: 10) {
+                if let icon = icon { Image(systemName: icon) }
+                Text(title)
+            }
+            .font(.headline)
+            .foregroundColor(.black)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 18)
+            .background(Capsule().fill(Color.white))
+            .shadow(color: Theme.cyan.opacity(0.45), radius: 16, x: 0, y: 4)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+struct GhostButton: View {
+    let title: String
+    var icon: String? = nil
+    var color: Color = .white
+    var sound: SoundName = .tap
+    let action: () -> Void
+    var body: some View {
+        Button {
+            Sound.shared.play(sound)
+            Feedback.impact(.light)
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                if let icon = icon { Image(systemName: icon) }
+                Text(title)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(color)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .overlay(Capsule().stroke(Color.white.opacity(0.14)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+struct Chip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button {
+            Sound.shared.play(.select)
+            Feedback.impact(.light)
+            action()
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(selected ? Color.black : Color.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
+                .overlay(Capsule().stroke(Color.white.opacity(selected ? 0 : 0.12)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+// MARK: - Fortschritt
+
+struct GlowBar: View {
+    let progress: Double
+    @State private var shown = false
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(Theme.glow)
+                    .frame(width: g.size.width * CGFloat(shown ? min(1, max(0, progress)) : 0))
+            }
+        }
+        .frame(height: 8)
+        .animation(.easeOut(duration: 0.8), value: progress)
+        .onAppear { withAnimation(.easeOut(duration: 0.9).delay(0.25)) { shown = true } }
+        .onDisappear { shown = false }
+    }
+}
+
+struct GlowRing: View {
+    let progress: Double
+    var lineWidth: CGFloat = 16
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.08), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: CGFloat(min(1, max(0, progress))))
+                .stroke(Theme.glow, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: Theme.indigo.opacity(0.7), radius: 10)
+        }
+        .animation(.easeOut(duration: 0.8), value: progress)
+    }
+}
+
+// MARK: - Konfetti
+
+struct ConfettiPiece: Identifiable {
+    let id = UUID()
+    let x: CGFloat
+    let size: CGFloat
+    let delay: Double
+    let hue: Double
+}
+
+struct Confetti: View {
+    @State private var go = false
+    @State private var pieces: [ConfettiPiece] = (0..<30).map { _ in
+        ConfettiPiece(x: CGFloat.random(in: -170...170), size: CGFloat.random(in: 6...12),
+                      delay: Double.random(in: 0...0.5), hue: Double.random(in: 0.45...0.9))
+    }
+    var body: some View {
+        ZStack {
+            ForEach(pieces) { p in
+                Circle()
+                    .fill(Color(hue: p.hue, saturation: 0.7, brightness: 1))
+                    .frame(width: p.size, height: p.size)
+                    .offset(x: p.x, y: go ? 420 : -380)
+                    .opacity(go ? 0 : 1)
+                    .animation(.easeIn(duration: 2.2).delay(p.delay), value: go)
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear { go = true }
+    }
+}

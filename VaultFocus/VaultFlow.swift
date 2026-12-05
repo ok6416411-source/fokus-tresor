@@ -1,0 +1,295 @@
+import SwiftUI
+import RealityKit
+import ARKit
+import CoreMotion
+import UserNotifications
+
+// MARK: - AR-Tresor
+
+func makeVault() -> ModelEntity {
+    let w: Float = 0.10, h: Float = 0.05, d: Float = 0.18, t: Float = 0.002
+    let edge = UnlitMaterial(color: UIColor(red: 0.5, green: 0.9, blue: 1, alpha: 1))
+    let root = ModelEntity(mesh: .generateBox(size: [w, h, d], cornerRadius: 0.004), materials: [UnlitMaterial(color: UIColor(red: 0.4, green: 0.7, blue: 1, alpha: 0.18))])
+    func e(_ size: SIMD3<Float>, _ p: SIMD3<Float>) { let m = ModelEntity(mesh: .generateBox(size: size), materials: [edge]); m.position = p; root.addChild(m) }
+    for a: Float in [-1, 1] { for b: Float in [-1, 1] {
+        e([w, t, t], [0, a * h / 2, b * d / 2]); e([t, h, t], [a * w / 2, 0, b * d / 2]); e([t, t, d], [a * w / 2, b * h / 2, 0])
+    } }
+    root.position.y = h / 2
+    root.generateCollisionShapes(recursive: true)
+    return root
+}
+
+struct ARBox: UIViewRepresentable {
+    @Binding var placed: Bool
+    var resetID: Int
+
+    func makeCoordinator() -> Coord { Coord(self) }
+
+    func makeUIView(context: Context) -> ARView {
+        let v = ARView(frame: .zero)
+        let c = ARWorldTrackingConfiguration(); c.planeDetection = [.horizontal]; v.session.run(c)
+        let o = ARCoachingOverlayView(); o.session = v.session; o.goal = .horizontalPlane
+        o.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(o)
+        v.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coord.tap(_:))))
+        context.coordinator.view = v
+        return v
+    }
+
+    func updateUIView(_ v: ARView, context: Context) {
+        let c = context.coordinator
+        c.p = self
+        if c.lastReset != resetID {
+            c.lastReset = resetID
+            if let a = c.anchor { v.scene.removeAnchor(a); c.anchor = nil }
+            c.placed = false
+        }
+    }
+
+    static func dismantleUIView(_ v: ARView, coordinator: Coord) { v.session.pause() }
+
+    final class Coord: NSObject {
+        var p: ARBox
+        weak var view: ARView?
+        var placed = false
+        var anchor: AnchorEntity?
+        var lastReset = 0
+        init(_ p: ARBox) { self.p = p }
+
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            guard let v = view, !placed,
+                  let r = v.raycast(from: g.location(in: v), allowing: .estimatedPlane, alignment: .horizontal).first else { return }
+            let a = AnchorEntity(world: r.worldTransform)
+            let m = makeVault()
+            let target = m.position
+            m.scale = [0.01, 0.01, 0.01]
+            a.addChild(m)
+            v.scene.addAnchor(a)
+            // Reinpoppen: Tresor wächst aus dem Nichts auf Normalgröße
+            m.move(to: RealityKit.Transform(scale: [1, 1, 1], rotation: m.orientation, translation: target),
+                   relativeTo: m.parent, duration: 0.45, timingFunction: .easeOut)
+            v.installGestures([.translation, .rotation, .scale], for: m)
+            anchor = a
+            placed = true
+            Sound.shared.play(.place)
+            Feedback.impact(.medium)
+            DispatchQueue.main.async { self.p.placed = true }
+        }
+    }
+}
+
+// MARK: - Ablauf einer Sitzung
+
+struct VaultFlow: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    let minutes: Int
+
+    enum Phase { case place, wait, run, ok, fail }
+
+    @State private var phase = Phase.place
+    @State private var placed = false
+    @State private var resetID = 0
+    @State private var end = Date()
+    @State private var left = 0
+    @State private var inPlace = false
+    @State private var upSince: Date?
+    @State private var liftLeft = 3
+    @State private var pulse = false
+    @State private var askCancel = false
+    @State private var mm = CMMotionManager()
+    private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+
+    private var swap: AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity),
+                    removal: .opacity.combined(with: .scale(scale: 1.06)))
+    }
+
+    var body: some View {
+        ZStack {
+            BG()
+            content
+            if phase == .ok { Confetti() }
+        }
+        .onAppear { withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { pulse = true } }
+        .onReceive(tick) { _ in step() }
+        .onDisappear {
+            mm.stopDeviceMotionUpdates()
+            UIApplication.shared.isIdleTimerDisabled = false
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["end"])
+        }
+        .confirmationDialog("Sitzung wirklich abbrechen?", isPresented: $askCancel, titleVisibility: .visible) {
+            Button("Sitzung abbrechen", role: .destructive) { dismiss() }
+            Button("Weiter fokussieren", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch phase {
+        case .place:
+            placeView.transition(.opacity)
+        case .wait:
+            ringView(store.faceUp ? "Lege dein Handy mit dem Display nach oben in den Tresor"
+                                  : "Lege dein Handy mit dem Display nach unten in den Tresor",
+                     "\(minutes):00", 0, "lock.open.fill", tint: nil)
+                .transition(swap)
+        case .run:
+            ringView(inPlace ? "Tresor verschlossen" : "Leg das Handy zurück! Noch \(liftLeft) s",
+                     String(format: "%d:%02d", left / 60, left % 60),
+                     1 - Double(left) / Double(max(1, minutes * 60)),
+                     inPlace ? "lock.fill" : "exclamationmark.triangle.fill",
+                     tint: inPlace ? nil : Color.orange)
+                .transition(swap)
+        case .ok:
+            okView.transition(swap)
+        case .fail:
+            failView.transition(swap)
+        }
+    }
+
+    // MARK: Phasen
+
+    private var placeView: some View {
+        ZStack {
+            ARBox(placed: $placed, resetID: resetID).ignoresSafeArea()
+            VStack(spacing: 12) {
+                Text(placed ? "Fokuszone platziert\nVerschieben, zoomen, drehen. Dann bestätigen." : "Tippe auf den Tisch, um den Tresor zu platzieren")
+                    .multilineTextAlignment(.center)
+                    .padding()
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.top, 60)
+                Spacer()
+                if placed {
+                    VStack(spacing: 10) {
+                        PrimaryButton(title: "Tresor hier setzen", icon: "checkmark", sound: .lock) { startWait() }
+                        GhostButton(title: "Neu platzieren", icon: "arrow.counterclockwise", sound: .select) {
+                            placed = false
+                            resetID += 1
+                        }
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    GhostButton(title: "Ohne AR starten", icon: "forward.fill", sound: .select) { startWait() }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                Button("Abbrechen") { Sound.shared.play(.tap); dismiss() }
+                    .foregroundColor(.white)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 24)
+                    .contentShape(Rectangle())
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 20)
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: placed)
+        }
+    }
+
+    private func ringView(_ text: String, _ time: String, _ progress: Double, _ icon: String, tint: Color?) -> some View {
+        VStack(spacing: 28) {
+            ZStack {
+                GlowRing(progress: progress, lineWidth: 12)
+                Image(systemName: icon)
+                    .font(.system(size: 54))
+                    .foregroundStyle(Theme.glow)
+                    .scaleEffect(pulse ? 1.12 : 0.95)
+            }
+            .frame(width: 240, height: 240)
+            Text(time).font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+            Text(text)
+                .multilineTextAlignment(.center)
+                .foregroundColor(tint ?? Color.gray)
+                .padding(.horizontal)
+            GhostButton(title: "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }
+                .padding(.horizontal, 60)
+        }
+    }
+
+    private var okView: some View {
+        VStack(spacing: 20) {
+            Text("🎉").font(.system(size: 80)).scaleEffect(pulse ? 1.2 : 0.8)
+            Text("Geschafft!").font(.largeTitle.bold())
+            Text("\(minutes) Minuten Fokus gewonnen").foregroundColor(.gray)
+            PrimaryButton(title: "Fertig", icon: "checkmark") { dismiss() }
+                .padding(.horizontal, 50)
+                .padding(.top, 10)
+        }
+    }
+
+    private var failView: some View {
+        VStack(spacing: 20) {
+            Text("💥").font(.system(size: 80)).scaleEffect(pulse ? 1.1 : 0.9)
+            Text("Abgebrochen").font(.title.bold())
+            Text("Du hast das Handy angehoben.").foregroundColor(.gray)
+            PrimaryButton(title: "Schließen", icon: "xmark") { dismiss() }
+                .padding(.horizontal, 50)
+                .padding(.top, 10)
+        }
+    }
+
+    // MARK: Logik
+
+    private func go(_ p: Phase) {
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { phase = p }
+    }
+
+    private func cancelTapped() {
+        if phase == .run { askCancel = true } else { dismiss() }
+    }
+
+    private func startWait() {
+        go(.wait)
+        UIApplication.shared.isIdleTimerDisabled = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        let wantUp = store.faceUp
+        mm.deviceMotionUpdateInterval = 0.2
+        mm.startDeviceMotionUpdates(to: .main) { m, _ in
+            let z = m?.gravity.z ?? 0
+            // z ≈ +1: Display unten, z ≈ -1: Display oben
+            inPlace = wantUp ? (z < -0.8) : (z > 0.8)
+        }
+    }
+
+    private func step() {
+        if phase == .wait, inPlace {
+            end = Date().addingTimeInterval(Double(minutes) * 60)
+            left = minutes * 60
+            upSince = nil
+            liftLeft = 3
+            go(.run)
+            Sound.shared.play(.lock)
+            Feedback.impact(.heavy)
+            let c = UNMutableNotificationContent()
+            c.title = "Tresor geöffnet 🎉"
+            c.body = "\(minutes) Minuten Fokus geschafft."
+            c.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "end", content: c,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes * 60), repeats: false)))
+        } else if phase == .run {
+            left = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
+            if left <= 0 { finish(true); return }
+            if inPlace {
+                upSince = nil
+                liftLeft = 3
+            } else {
+                if upSince == nil {
+                    upSince = Date()
+                    Sound.shared.play(.warn)
+                    Feedback.notify(.warning)
+                }
+                let el = Date().timeIntervalSince(upSince ?? Date())
+                liftLeft = max(0, 3 - Int(el))
+                if el > 3 { finish(false) }
+            }
+        }
+    }
+
+    private func finish(_ ok: Bool) {
+        mm.stopDeviceMotionUpdates()
+        UIApplication.shared.isIdleTimerDisabled = false
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["end"])
+        if ok { store.add(minutes) }
+        Sound.shared.play(ok ? .success : .fail)
+        Feedback.notify(ok ? .success : .error)
+        go(ok ? .ok : .fail)
+    }
+}
