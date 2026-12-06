@@ -423,6 +423,10 @@ struct SettingsView: View {
                      ? "Die gewählten Apps werden während einer Sitzung gesperrt. Die Zeit läuft im Hintergrund weiter und erscheint als Live-Aktivität."
                      : "Verlässt du die App während einer Sitzung länger als 15 Sekunden, scheitert sie. Die Zeit erscheint als Live-Aktivität auf dem Sperrbildschirm und in der Dynamic Island.")
                     .font(.footnote).foregroundColor(.gray)
+                if !s.hardMode {
+                    Text("Ohne harten Modus kannst du die App verlassen. Die Zeit läuft weiter, und zurück in der App hast du 45 Sekunden, das Handy wieder in den Tresor zu legen.")
+                        .font(.footnote).foregroundColor(.gray)
+                }
                 if s.hardMode && st.authorized {
                     GhostButton(title: st.hasSelection ? "Apps ändern" : "Apps auswählen", icon: "apps.iphone", sound: .select) { showPicker = true }
                 }

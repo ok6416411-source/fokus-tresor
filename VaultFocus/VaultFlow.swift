@@ -412,7 +412,8 @@ struct VaultFlow: View {
                 left = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
                 if left <= 0 { finish(true); return }
             }
-            if inPlace || Date().timeIntervalSince(lastActive) < 6 {
+            // Ohne harten Modus darfst du die App verlassen: nach der Rückkehr hast du 45 s, das Handy wieder in den Tresor zu legen
+            if inPlace || Date().timeIntervalSince(lastActive) < (store.hardMode ? 6 : 45) {
                 upSince = nil
                 liftLeft = store.grace
             } else {
