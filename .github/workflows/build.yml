@@ -18,14 +18,19 @@ jobs:
           xcodebuild -project VaultFocus.xcodeproj -scheme VaultFocus -configuration Release \
             -sdk iphoneos -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-      - name: Package IPA
+      - name: Package IPAs
         run: |
           mkdir Payload
           cp -r build/Build/Products/Release-iphoneos/VaultFocus.app Payload/
-          zip -r FokusTresor.ipa Payload
+          zip -qr FokusTresor-ohne-Bildschirmzeit.ipa Payload
+          if brew install ldid && ldid -Sscreentime.entitlements Payload/VaultFocus.app/VaultFocus; then
+            zip -qr FokusTresor.ipa Payload
+          else
+            cp FokusTresor-ohne-Bildschirmzeit.ipa FokusTresor.ipa
+          fi
       - name: Create Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="build-$(date +%Y%m%d-%H%M%S)"
-          gh release create "$TAG" FokusTresor.ipa --title "FokusTresor IPA $TAG" --notes "Unsigned IPA built from commit ${{ github.sha }}"
+          gh release create "$TAG" FokusTresor.ipa FokusTresor-ohne-Bildschirmzeit.ipa --title "FokusTresor IPA $TAG" --notes "Unsigned IPA built from commit ${{ github.sha }}. FokusTresor.ipa enthaelt die Family-Controls-Berechtigung, FokusTresor-ohne-Bildschirmzeit.ipa nicht."

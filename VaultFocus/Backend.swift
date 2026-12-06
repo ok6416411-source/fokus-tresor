@@ -4,7 +4,7 @@ enum Config {
     /// Supabase-Projekt fuer Rangliste und Freunde (Schema: supabase/schema.sql)
     static let url = "https://hwxrfawfnyigtsheemol.supabase.co"
     /// Oeffentlicher (publishable/anon) Key des Projekts. Leer = Rangliste noch nicht verbunden.
-    static let key = ""
+    static let key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh3eHJmYXdmbnlpZ3RzaGVlbW9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NDM5NzYsImV4cCI6MjEwOTAxOTk3Nn0.4wSy3GmafpoLP9I_SK2miBhT_WyNoSe32fDeVvxqplE"
 }
 
 struct Entry: Codable, Identifiable {
