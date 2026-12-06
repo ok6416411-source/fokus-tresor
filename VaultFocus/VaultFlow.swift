@@ -113,6 +113,7 @@ struct VaultFlow: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     let minutes: Int
+    var car = false
 
     enum Phase { case place, wait, run, ok, fail }
 
@@ -152,11 +153,13 @@ struct VaultFlow: View {
     var body: some View {
         ZStack {
             BG()
+            if !car {
             ARBox(placed: $placed, resetID: resetID, info: info).ignoresSafeArea()
                 .scaleEffect(diving ? 7 : 1, anchor: diveAnchor)
                 .blur(radius: diving ? 14 : 0)
                 .animation(.easeIn(duration: 1.0), value: diving)
                 .opacity(phase == .place ? 1 : 0).allowsHitTesting(phase == .place)
+            }
             if phase != .place || diving {
                 Tunnel(speed: phase == .place ? 1.3 : 0.07, strength: phase == .place ? 1 : 0.18).transition(.opacity)
             }
@@ -165,6 +168,7 @@ struct VaultFlow: View {
             Color.white.opacity(flash).ignoresSafeArea().allowsHitTesting(false)
         }
         .onAppear {
+            if car { startCar() }
             withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { pulse = true }
             mm.deviceMotionUpdateInterval = 0.2
             mm.startDeviceMotionUpdates(to: .main) { m, _ in z = m?.gravity.z ?? 0 }
@@ -173,7 +177,7 @@ struct VaultFlow: View {
         .fullScreenCover(isPresented: $showOpen) { VaultOpen(items: newOrbs) { showOpen = false; dismiss() } }
         .onChange(of: scenePhase) { p in
             let strict = store.hardMode && !UserDefaults.standard.bool(forKey: "stOK")
-            if p == .background && phase == .run && strict {
+            if p == .background && phase == .run && strict && !car {
                 leftAt = Date()
                 let c = UNMutableNotificationContent()
                 c.title = "Zurück in den Tresor"
@@ -219,7 +223,7 @@ struct VaultFlow: View {
                      free ? "0:00" : "\(minutes):00", 0, "lock.open.fill", tint: nil)
                 .transition(swap)
         case .run:
-            ringView(free ? (inPlace ? "Freemodus: Die Zeit läuft. Nimm dein Handy heraus, um zu beenden." : "Sitzung endet in \(liftLeft) s")
+            ringView(free ? (inPlace ? (car ? "Fahrt-Modus: Handy in der Halterung lassen. Beende die Fahrt am Ziel." : "Freemodus: Die Zeit läuft. Nimm dein Handy heraus, um zu beenden.") : "Sitzung endet in \(liftLeft) s")
                           : (inPlace ? "Tresor verschlossen" : "Leg das Handy zurück! Noch \(liftLeft) s"),
                      String(format: "%d:%02d", left / 60, left % 60),
                      free ? Double(left % 60) / 60 : 1 - Double(left) / Double(max(1, minutes * 60)),
@@ -286,7 +290,7 @@ struct VaultFlow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundColor(tint ?? Color.gray)
                 .padding(.horizontal)
-            GhostButton(title: free && phase == .run ? "Sitzung beenden" : "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }
+            GhostButton(title: free && phase == .run ? (car ? "Fahrt beenden" : "Sitzung beenden") : "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }
                 .padding(.horizontal, 60)
         }
     }
@@ -299,7 +303,7 @@ struct VaultFlow: View {
             } else {
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 80)).foregroundStyle(Theme.glow).scaleEffect(pulse ? 1.2 : 0.8)
             }
-            Text(free ? "Freemodus beendet" : "Geschafft!").font(.largeTitle.bold())
+            Text(car ? "Fahrt beendet" : (free ? "Freemodus beendet" : "Geschafft!")).font(.largeTitle.bold())
             Text("\(doneMinutes) Minuten Fokus").foregroundColor(.gray)
             Card {
                 VStack(spacing: 8) {
@@ -369,6 +373,13 @@ struct VaultFlow: View {
         }
     }
 
+    private func startCar() {
+        startedAt = Date(); end = startedAt; left = 0; upSince = nil
+        phase = .run; sealed = true; inPlace = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        Live.start(tag: "Fahrt", start: startedAt, end: nil)
+    }
+
     private func startWait() {
         go(.wait)
         UIApplication.shared.isIdleTimerDisabled = true
@@ -380,6 +391,7 @@ struct VaultFlow: View {
     // Mit AR: dauerhaft prüfen, ob das Handy am Tresor liegt (Display oben/unten egal).
     // Fällt das Tracking aus (Kamera verdeckt): war im Tresor und liegt weiter flach.
     private func computeInPlace() -> Bool {
+        if car { return true }
         let flat = abs(z) > 0.8
         if !info.placed { return flat }
         return info.tracking ? info.inside : (info.lastInside && flat)

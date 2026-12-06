@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 
 enum Theme {
-    static let cyan = Color(red: 0.40, green: 0.90, blue: 1.0)
+    static let cyan = Color(red: 0.80, green: 0.86, blue: 0.94)
     static let indigo = Color(red: 0.45, green: 0.40, blue: 1.0)
     static let violet = Color(red: 0.85, green: 0.40, blue: 1.0)
     static let bg = Color(red: 0.02, green: 0.02, blue: 0.05)
-    static let glow = LinearGradient(colors: [cyan, Color(red: 0.35, green: 0.6, blue: 1.0)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let glow = LinearGradient(colors: [Color(red: 0.95, green: 0.97, blue: 1.0), Color(red: 0.52, green: 0.60, blue: 0.72)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 enum Feedback {
@@ -26,15 +26,20 @@ func fmt(_ m: Int) -> String { m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m" }
 // MARK: - Hintergrund
 
 struct BG: View {
-    @State private var drift = false
     var body: some View {
-        ZStack {
-            Color.black
-            RadialGradient(colors: [Theme.cyan.opacity(0.13), .clear],
-                           center: drift ? .top : .topLeading, startRadius: 10, endRadius: 420)
+        TimelineView(.animation(minimumInterval: 1.0 / 15)) { tl in
+            let x = CGFloat(sin(tl.date.timeIntervalSinceReferenceDate * 0.12)) * 0.5 + 0.5
+            ZStack {
+                Color(red: 0.03, green: 0.03, blue: 0.035)
+                LinearGradient(stops: [
+                    .init(color: .clear, location: max(0, x - 0.35)),
+                    .init(color: Color.white.opacity(0.07), location: x),
+                    .init(color: .clear, location: min(1, x + 0.35))
+                ], startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [Color.white.opacity(0.06), .clear], center: UnitPoint(x: x, y: 0.08), startRadius: 0, endRadius: 380)
+            }
         }
         .ignoresSafeArea()
-        .onAppear { withAnimation(.easeInOut(duration: 8).repeatForever(autoreverses: true)) { drift = true } }
     }
 }
 
@@ -45,8 +50,8 @@ struct Card<C: View>: View {
     var body: some View {
         c.frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(LinearGradient(colors: [Color.white.opacity(0.08), Color.white.opacity(0.03)], startPoint: .top, endPoint: .bottom)))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(LinearGradient(colors: [Color.white.opacity(0.24), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
     }
 }
 

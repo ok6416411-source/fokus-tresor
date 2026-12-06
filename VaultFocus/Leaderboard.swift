@@ -4,6 +4,7 @@ struct LeaderboardView: View {
     @EnvironmentObject var s: Store
     @ObservedObject private var b = Backend.shared
     @State private var scope = 0
+    @ObservedObject private var acc = AccountStore.shared
     @State private var friendCode = ""
     @State private var note = ""
 
@@ -14,6 +15,15 @@ struct LeaderboardView: View {
                 VStack(spacing: 14) {
                     Text("Rangliste").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).appear(0)
                     profileCard.appear(0.06)
+                    if !acc.loggedIn {
+                        Card {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Einmaliger Name").bold()
+                                Text("Erstelle ein Konto, um mit einem einmaligen Namen in der Rangliste zu erscheinen.").font(.footnote).foregroundColor(.gray)
+                                GhostButton(title: "Konto erstellen", icon: "person.badge.plus", sound: .select) { UIState.shared.account = true }
+                            }
+                        }
+                    }
                     HStack(spacing: 8) {
                         Chip(title: "Welt", selected: scope == 0) { withAnimation(.spring()) { scope = 0 } }
                         Chip(title: "Freunde", selected: scope == 1) { withAnimation(.spring()) { scope = 1 } }
@@ -29,7 +39,7 @@ struct LeaderboardView: View {
     }
 
     private func refresh() async {
-        await b.sync(xp: s.xp, streak: s.streak, minutes: s.total, name: s.playerName)
+        await b.sync(xp: s.xp, streak: s.streak, minutes: s.total, name: acc.display.isEmpty ? s.playerName : acc.display)
         await b.load()
         s.friendsAdded = max(s.friendsAdded, max(0, b.friends.count - 1))
     }
@@ -119,6 +129,11 @@ struct LeaderboardView: View {
                     .textInputAutocapitalization(.characters).autocorrectionDisabled()
                     .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
                 GhostButton(title: "Hinzufügen", icon: "person.badge.plus", sound: .select) {
+                    if !AccountStore.shared.isPro && max(0, b.friends.count - 1) >= 3 {
+                        note = "Mit Pro kannst du unbegrenzt Freunde hinzufügen."
+                        UIState.shared.paywall = true
+                        return
+                    }
                     let c = friendCode
                     Task { note = await b.addFriend(c); if note == "Freund hinzugefügt" { friendCode = ""; s.friendsAdded = max(s.friendsAdded, max(0, b.friends.count - 1)) } }
                 }

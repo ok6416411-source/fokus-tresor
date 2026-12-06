@@ -22,10 +22,16 @@ jobs:
         run: |
           mkdir Payload
           cp -r build/Build/Products/Release-iphoneos/VaultFocus.app Payload/
-          zip -qr FokusTresor-ohne-Bildschirmzeit.ipa Payload
-          if brew install ldid && ldid -Sscreentime.entitlements Payload/VaultFocus.app/VaultFocus; then
+          APP=Payload/VaultFocus.app/VaultFocus
+          WID=Payload/VaultFocus.app/PlugIns/FocusWidgets.appex/FocusWidgets
+          if brew install ldid; then
+            ldid -Sgroups.entitlements "$APP"
+            ldid -Sgroups.entitlements "$WID"
+            zip -qr FokusTresor-ohne-Bildschirmzeit.ipa Payload
+            ldid -Sscreentime.entitlements "$APP"
             zip -qr FokusTresor.ipa Payload
           else
+            zip -qr FokusTresor-ohne-Bildschirmzeit.ipa Payload
             cp FokusTresor-ohne-Bildschirmzeit.ipa FokusTresor.ipa
           fi
       - name: Create Release

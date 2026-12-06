@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreMotion
 
 struct SplitMix: RandomNumberGenerator {
     var s: UInt64
@@ -66,6 +67,73 @@ func rarityColor(_ r: Int) -> Color {
     [Color.gray, Color.cyan, Color.purple, Color.orange, Color.pink][min(4, max(0, r))]
 }
 
+/// Kipp-Sensor: Orbs schwappen, wenn du das Handy neigst
+final class Tilt {
+    static let shared = Tilt()
+    private let mm = CMMotionManager()
+    private var users = 0
+    var gx = 0.0, gy = 0.0
+    func start() {
+        users += 1
+        if users == 1 {
+            mm.deviceMotionUpdateInterval = 1.0 / 30
+            mm.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+                if let g = m?.gravity { self?.gx = g.x; self?.gy = -g.y }
+            }
+        }
+    }
+    func stop() {
+        users = max(0, users - 1)
+        if users == 0 { mm.stopDeviceMotionUpdates(); gx = 0; gy = 0 }
+    }
+}
+
+/// Weicher Koerper: Federring mit Druck, Wellen laufen um den Rand, Schwerpunkt federt
+final class Jelly {
+    static let n = 48
+    var r = [Double](repeating: 0, count: Jelly.n)
+    var v = [Double](repeating: 0, count: Jelly.n)
+    var cx = 0.0, cy = 0.0, vx = 0.0, vy = 0.0
+    var press = 0.0
+    var last = 0.0
+
+    func kick(_ a: Double, _ f: Double) {
+        for i in 0..<Jelly.n {
+            let ang = Double(i) / Double(Jelly.n) * 2 * Double.pi
+            v[i] -= f * pow(max(0, cos(ang - a)), 2)
+        }
+    }
+
+    func step(t: Double, down: Bool, angle: Double, follow: CGPoint?, gx: Double, gy: Double, bubble: Double, speed: Double) {
+        var dt = last == 0 ? 1.0 / 60 : t - last
+        last = t
+        dt = min(max(dt, 0), 1.0 / 20)
+        let sub = 3, h = dt / Double(sub), n = Jelly.n
+        press += ((down ? 1.0 : 0.0) - press) * min(1, dt * 16)
+        for _ in 0..<sub {
+            var mean = 0.0
+            for x in r { mean += x }
+            mean /= Double(n)
+            var acc = [Double](repeating: 0, count: n)
+            for i in 0..<n {
+                let a = Double(i) / Double(n) * 2 * Double.pi
+                let l = r[(i + n - 1) % n], rt = r[(i + 1) % n]
+                var f = -70 * r[i] + 420 * (l + rt - 2 * r[i]) - 3.4 * v[i] - 140 * mean
+                f -= 15 * press * pow(max(0, cos(a - angle)), 2)
+                f += 16 * (gx * cos(a) + gy * sin(a))
+                f += bubble * 55 * (0.55 * sin(3 * a + t * 1.3 * speed) + 0.32 * sin(5 * a - t * 1.7 * speed + 1) + 0.25 * sin(2 * a + t * 0.9 * speed + 2))
+                acc[i] = f
+            }
+            for i in 0..<n { v[i] += acc[i] * h; r[i] += v[i] * h }
+            let tx = Double(follow?.x ?? 0) * 0.35 + gx * 0.10
+            let ty = Double(follow?.y ?? 0) * 0.35 + gy * 0.10
+            vx += (-30 * (cx - tx) - 4.5 * vx) * h
+            vy += (-30 * (cy - ty) - 4.5 * vy) * h
+            cx += vx * h; cy += vy * h
+        }
+    }
+}
+
 /// Wabbelnder, blubbernder Orb. Beruehren und druecken laesst ihn schwabbeln.
 struct OrbView: View {
     let spec: OrbSpec
@@ -73,6 +141,8 @@ struct OrbView: View {
     @State private var touchAt = Date.distantPast
     @State private var down = false
     @State private var ang = 0.0
+    @State private var jelly = Jelly()
+    @State private var follow: CGPoint?
 
     var body: some View {
         GeometryReader { g in
@@ -82,15 +152,24 @@ struct OrbView: View {
             .contentShape(Rectangle())
             .gesture(drag(g.size), including: interactive ? .all : .none)
         }
+        .onAppear { if interactive { Tilt.shared.start() } }
+        .onDisappear { if interactive { Tilt.shared.stop() } }
     }
 
     private func drag(_ size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { v in
-                ang = atan2(Double(v.location.y - size.height / 2), Double(v.location.x - size.width / 2))
-                if !down { down = true; touchAt = Date(); Feedback.impact(.soft) }
+                let dx = Double(v.location.x - size.width / 2), dy = Double(v.location.y - size.height / 2)
+                let R = Double(min(size.width, size.height)) * 0.3
+                ang = atan2(dy, dx)
+                follow = CGPoint(x: max(-1, min(1, dx / R)), y: max(-1, min(1, dy / R)))
+                if !down { down = true; jelly.kick(ang, 1.4); Feedback.impact(.soft) }
             }
-            .onEnded { _ in down = false; touchAt = Date(); Feedback.impact(.light) }
+            .onEnded { _ in
+                down = false; follow = nil
+                jelly.kick(ang, -2.6)
+                Feedback.impact(.light)
+            }
     }
 
     private func star(_ c: CGPoint, _ r: CGFloat) -> Path {
@@ -107,6 +186,22 @@ struct OrbView: View {
 
     private func circle(_ c: CGPoint, _ r: CGFloat) -> Path {
         Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+    }
+
+    private func blobPath(_ ctr: CGPoint, _ R: CGFloat) -> Path {
+        let n = Jelly.n
+        var pts: [CGPoint] = []
+        for i in 0..<n {
+            let a = Double(i) / Double(n) * 2 * Double.pi
+            let rr = CGFloat(1 + jelly.r[i]) * R
+            pts.append(CGPoint(x: ctr.x + CGFloat(cos(a)) * rr, y: ctr.y + CGFloat(sin(a)) * rr))
+        }
+        func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        var p = Path()
+        p.move(to: mid(pts[n - 1], pts[0]))
+        for i in 0..<n { p.addQuadCurve(to: mid(pts[i], pts[(i + 1) % n]), control: pts[i]) }
+        p.closeSubpath()
+        return p
     }
 
     private func blob(_ ctr: CGPoint, _ R: CGFloat, _ t: Double, _ d: Double) -> Path {
@@ -134,17 +229,15 @@ struct OrbView: View {
         func pos(_ tt: Double) -> CGPoint {
             CGPoint(x: w / 2 + CGFloat(cos(tt * 0.8 * spec.speed)) * m * amp, y: h / 2 + CGFloat(sin(tt * 1.1 * spec.speed)) * m * amp * 0.8)
         }
-        let c0 = pos(t)
+        jelly.step(t: t, down: down, angle: ang, follow: follow,
+                   gx: interactive ? Tilt.shared.gx : 0, gy: interactive ? Tilt.shared.gy : 0,
+                   bubble: spec.bubble, speed: spec.speed)
+        let base0 = pos(t)
+        let c0 = CGPoint(x: base0.x + CGFloat(jelly.cx) * R * 0.6, y: base0.y + CGFloat(jelly.cy) * R * 0.6)
         let hc = spec.hues
         let c1 = orbColor(hc[0], spec.sat, spec.bri)
         let c2 = orbColor(hc[1], spec.sat, spec.bri)
         let c3 = orbColor(hc[hc.count > 2 ? 2 : 1], spec.sat * 0.8, 1)
-
-        // Beruehrung: Eindruecken und Nachschwingen
-        let dt = date.timeIntervalSince(touchAt)
-        var d = 0.0
-        if down { d = 0.13 * (1 - exp(-dt * 12)) + 0.03 * exp(-dt * 3) * sin(dt * 20) }
-        else if dt < 3 { d = 0.13 * exp(-dt * 2.6) * cos(dt * 16) }
 
         // Schweif
         switch spec.trail {
@@ -178,7 +271,7 @@ struct OrbView: View {
         default: break
         }
 
-        let path = blob(c0, R, t, d)
+        let path = blobPath(c0, R)
         ctx.drawLayer { l in
             l.addFilter(.shadow(color: c1.opacity(spec.glow + 0.2), radius: R * 0.45, x: 0, y: 0))
             l.fill(path, with: .color(c1.opacity(0.9)))
@@ -259,6 +352,33 @@ struct OrbView: View {
                 }
             default: break
             }
+        }
+
+        // Irisierende Schicht, leuchtender Kern, Fresnel-Rand, Kaustik
+        ctx.drawLayer { l in
+            l.clip(to: path)
+            l.opacity = 0.4
+            l.blendMode = .screen
+            let cols = hc.map { orbColor($0, 0.9, 1) } + [orbColor(hc[0] + 0.5, 0.8, 1), orbColor(hc[0], 0.9, 1)]
+            l.fill(Path(CGRect(x: c0.x - R * 2, y: c0.y - R * 2, width: R * 4, height: R * 4)),
+                   with: .conicGradient(Gradient(colors: cols), center: c0, angle: .radians(t * 0.35 * spec.speed)))
+        }
+        ctx.drawLayer { l in
+            l.clip(to: path)
+            l.addFilter(.blur(radius: R * 0.18))
+            l.blendMode = .plusLighter
+            let core = CGPoint(x: c0.x + CGFloat(sin(t * 0.8 * spec.speed)) * R * 0.15, y: c0.y + CGFloat(cos(t * 0.6 * spec.speed)) * R * 0.15)
+            l.fill(circle(core, R * 0.45), with: .color(c3.opacity(0.5)))
+        }
+        ctx.drawLayer { l in
+            l.clip(to: path)
+            l.addFilter(.blur(radius: R * 0.08))
+            l.stroke(path, with: .color(Color.white.opacity(0.4)), lineWidth: R * 0.28)
+        }
+        ctx.drawLayer { l in
+            l.clip(to: path)
+            l.addFilter(.blur(radius: R * 0.1))
+            l.fill(Path(ellipseIn: CGRect(x: c0.x - R * 0.5, y: c0.y + R * 0.5, width: R * 1.0, height: R * 0.3)), with: .color(c3.opacity(0.5)))
         }
 
         // Schatten unten, Glanz oben, Rand

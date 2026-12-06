@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import UIKit
 
 struct Session: Codable { var date: Date; var minutes: Int; var tag: String? = nil; var free: Bool? = nil }
@@ -72,20 +73,29 @@ final class Store: ObservableObject {
         let r = [(1, "Neuling"), (3, "Fokus-Lehrling"), (6, "Tresorknacker"), (10, "Zen-Meister"), (15, "Legende")]
         return r.last(where: { level >= $0.0 })?.1 ?? "Neuling"
     }
-    func syncBoard() { let x = xp, st = streak, t = total, n = playerName; Task { @MainActor in await Backend.shared.sync(xp: x, streak: st, minutes: t, name: n) } }
+    func syncBoard() { let n0 = AccountStore.shared.display; let x = xp, st = streak, t = total, n = n0.isEmpty ? playerName : n0; Task { @MainActor in await Backend.shared.sync(xp: x, streak: st, minutes: t, name: n) } }
     /// XP: Tresor-Sitzung 10 + 3 pro Minute, Freemodus nur 1 pro Minute, Tagesziel +50, Serien-Bonus beim ersten Fokus des Tages
     func award(minutes m: Int, free: Bool) -> Reward {
         var r = Reward()
         let before = today
         sessions.append(Session(date: Date(), minutes: m, tag: tag, free: free)); save()
         r.base = free ? max(1, m) : 10 + m * 3
+        if AccountStore.shared.isPro { r.base = Int(Double(r.base) * 1.25) }
         if before < goal && today >= goal { r.goal = 50 }
         if before == 0 { r.extended = true; r.streakDays = streak; r.streak = min(streak, 10) * 5 }
         xp += r.total
         syncBoard()
         return r
     }
-    func refreshReminders() { Reminders.refresh(today: today, goal: goal, enabled: remindOn, start: remindStart, end: remindEnd, streak: streak) }
+    func refreshReminders() {
+        Reminders.refresh(today: today, goal: goal, enabled: remindOn, start: remindStart, end: remindEnd, streak: streak)
+        pushWidget()
+    }
+    func pushWidget() {
+        let w = (0..<7).reversed().map { minutes(on: ago($0)) }
+        SharedData.write(SharedData.Snapshot(streak: streak, today: today, goal: goal, xp: xp, level: level, week: Array(w), doneToday: today > 0))
+        WidgetCenter.shared.reloadAllTimelines()
+    }
     func add(_ m: Int) { sessions.append(Session(date: Date(), minutes: m, tag: tag)); save() }
     func delete(at i: Int) { guard sessions.indices.contains(i) else { return }; sessions.remove(at: i); save() }
     var tagTotals: [(String, Int)] { Store.tags.map { t in (t.0, sessions.filter { ($0.tag ?? "Sonstiges") == t.0 }.reduce(0) { $0 + $1.minutes }) } }
@@ -123,6 +133,8 @@ enum AppTab: Hashable { case home, progress, board, collection, settings }
 @main struct FokusApp: App {
     @StateObject var store = Store()
     @State private var tab = AppTab.home
+    @AppStorage("onboarded") private var onboarded = false
+    @ObservedObject private var ui = UIState.shared
     @Environment(\.scenePhase) private var scenePhase
     init() {
         UITabBar.appearance().backgroundColor = UIColor(white: 0.05, alpha: 0.9)
@@ -152,6 +164,9 @@ enum AppTab: Hashable { case home, progress, board, collection, settings }
             .onChange(of: store.remindOn) { _ in store.refreshReminders() }
             .onChange(of: store.remindStart) { _ in store.refreshReminders() }
             .onChange(of: store.remindEnd) { _ in store.refreshReminders() }
+            .sheet(isPresented: $ui.paywall) { PaywallView() }
+            .sheet(isPresented: $ui.account) { AccountView() }
+            .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { _ in })) { OnboardingView { onboarded = true } }
         }
     }
 }

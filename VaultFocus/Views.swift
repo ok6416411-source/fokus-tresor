@@ -5,6 +5,9 @@ import FamilyControls
 
 struct HomeView: View {
     @EnvironmentObject var s: Store
+    @ObservedObject private var acc = AccountStore.shared
+    @ObservedObject private var drv = Driving.shared
+    @State private var car = false
     @State private var vault = false
     @State private var custom = false
     @State private var pulse = false
@@ -21,6 +24,7 @@ struct HomeView: View {
                     ring.appear(0.08)
                     lengthCard.appear(0.24)
                     tagCard.appear(0.28)
+                    carCard.appear(0.3)
                     PrimaryButton(title: "Tresor öffnen", icon: "lock.open.fill", sound: .open) { vault = true }
                         .appear(0.32)
                     rankCard.appear(0.4)
@@ -41,6 +45,11 @@ struct HomeView: View {
                 Text("Handy sperren. Zeit zurückgewinnen.").foregroundColor(.gray).font(.footnote)
             }
             Spacer()
+            if acc.isPro {
+                Text(acc.isAdmin ? "ADMIN" : "PRO").font(.caption.weight(.bold))
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white)).foregroundColor(.black)
+            }
             Label("\(s.xp)", systemImage: "bolt.fill").foregroundColor(Theme.cyan)
                 .font(.headline)
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -149,6 +158,19 @@ struct HomeView: View {
         }
     }
 
+    private var carCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(drv.driving ? "Fahrt erkannt" : "Im Auto?", systemImage: "car.fill").bold()
+                Text("Der Fahrt-Modus braucht keinen Tresor. Das Handy bleibt in der Halterung, die Zeit läuft als Live-Aktivität. Es gibt weniger XP als im Tresor.")
+                    .font(.footnote).foregroundColor(.gray)
+                GhostButton(title: "Fahrt-Modus starten", icon: "play.fill", sound: .select) { car = true }
+            }
+        }
+        .fullScreenCover(isPresented: $car) { VaultFlow(minutes: 0, car: true) }
+        .onAppear { Driving.shared.start() }
+    }
+
     private var rankCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -186,8 +208,8 @@ struct ProgressTab: View {
                     Text("Fortschritt").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).appear(0)
                     grid.appear(0.08)
                     weekCard.appear(0.16)
-                    heatCard.appear(0.2)
-                    tagStatsCard.appear(0.24)
+                    heatCard.proLocked().appear(0.2)
+                    tagStatsCard.proLocked().appear(0.24)
                     achievementsCard.appear(0.28)
                     totalsCard.appear(0.32)
                     historyCard.appear(0.36)
@@ -341,6 +363,8 @@ struct ProgressTab: View {
 struct SettingsView: View {
     @EnvironmentObject var s: Store
     @ObservedObject private var st = ScreenTime.shared
+    @ObservedObject private var acc = AccountStore.shared
+    @State private var showPrivacy = false
     @State private var showPicker = false
     @State private var ask = false
 
@@ -350,14 +374,16 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     Text("Einstellungen").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading).appear(0)
+                    accountCard.appear(0.04)
                     goalCard.appear(0.08)
                     reminderCard.appear(0.12)
                     graceCard.appear(0.16)
                     hardCard.appear(0.18)
                     modeCard.appear(0.2)
                     feedbackCard.appear(0.24)
-                    exportCard.appear(0.28)
+                    exportCard.proLocked().appear(0.28)
                     dangerCard.appear(0.32)
+                    aboutCard.appear(0.36)
                 }
                 .padding(20)
             }
@@ -416,6 +442,7 @@ struct SettingsView: View {
                 Toggle("Harter Modus", isOn: Binding(
                     get: { s.hardMode },
                     set: { v in
+                        if v && !AccountStore.shared.isPro { UIState.shared.paywall = true; return }
                         s.hardMode = v
                         if v { Task { _ = await st.authorize() } }
                     })).tint(Theme.cyan)
@@ -444,6 +471,47 @@ struct SettingsView: View {
             Label("Daten exportieren (CSV)", systemImage: "square.and.arrow.up")
                 .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14)
                 .background(Capsule().fill(Color.white.opacity(0.08))).foregroundColor(.white)
+        }
+    }
+
+    private var accountCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label(acc.loggedIn ? acc.display : "Nicht angemeldet", systemImage: "person.crop.circle.fill").bold()
+                    Spacer()
+                    Text(acc.isAdmin ? "ADMIN" : (acc.isPro ? "PRO" : "FREE")).font(.caption.weight(.bold))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(acc.isPro ? Color.white : Color.white.opacity(0.12)))
+                        .foregroundColor(acc.isPro ? .black : .gray)
+                }
+                GhostButton(title: acc.loggedIn ? "Konto verwalten" : "Konto erstellen", icon: "person.fill", sound: .select) { UIState.shared.account = true }
+                if !acc.isPro { GhostButton(title: "Pro freischalten", icon: "star.fill", sound: .select) { UIState.shared.paywall = true } }
+            }
+        }
+    }
+
+    private var aboutCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Fokus-Tresor").bold()
+                Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")").font(.footnote).foregroundColor(.gray)
+                GhostButton(title: "Datenschutz", icon: "hand.raised.fill", sound: .select) { showPrivacy = true }
+            }
+        }
+        .sheet(isPresented: $showPrivacy) {
+            ZStack {
+                BG()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Datenschutz").font(.title2.bold())
+                        Text("Deine Sitzungen, XP, Orbs und Einstellungen liegen auf deinem Gerät. Dein Konto (E-Mail, Passwort-Hash) wird nur lokal gespeichert.")
+                        Text("Für die Rangliste werden dein Anzeigename, XP, Serie und Fokusminuten an unseren Server übertragen. Freunde sehen diese Werte. Es gibt keine Werbung und kein Tracking.")
+                        Text("Kamera und Bewegungssensoren werden nur für den Tresor und den Fahrt-Modus verwendet. Die Bilder verlassen dein Gerät nicht.")
+                        Button("Schließen") { showPrivacy = false }.foregroundColor(.gray)
+                    }.padding(20).foregroundColor(.gray)
+                }
+            }
         }
     }
 
