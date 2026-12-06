@@ -153,7 +153,7 @@ struct VaultFlow: View {
                 .animation(.easeIn(duration: 1.0), value: diving)
                 .opacity(phase == .place ? 1 : 0).allowsHitTesting(phase == .place)
             if phase != .place || diving {
-                Tunnel(speed: phase == .place ? 1.3 : 0.12, strength: phase == .place ? 1 : 0.45).transition(.opacity)
+                Tunnel(speed: phase == .place ? 1.3 : 0.07, strength: phase == .place ? 1 : 0.18).transition(.opacity)
             }
             content
             if phase == .ok { Confetti() }
@@ -252,6 +252,8 @@ struct VaultFlow: View {
             Text(time).font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
             Text(text)
                 .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundColor(tint ?? Color.gray)
                 .padding(.horizontal)
             GhostButton(title: free && phase == .run ? "Sitzung beenden" : "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }

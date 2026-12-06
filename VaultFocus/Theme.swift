@@ -232,19 +232,23 @@ struct Tunnel: View {
     var speed: Double
     var strength: Double
     var body: some View {
-        TimelineView(.animation) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate * speed
-            ZStack {
-                ForEach(0..<9, id: \.self) { i in
-                    let p = (t + Double(i) / 9).truncatingRemainder(dividingBy: 1)
-                    let q = CGFloat(p)
-                    RoundedRectangle(cornerRadius: 40 + 120 * q, style: .continuous)
-                        .stroke(Theme.cyan.opacity(p * (1 - p) * 4 * strength), lineWidth: 1 + 5 * q)
-                        .frame(width: 60 + 900 * q * q, height: 100 + 1500 * q * q)
+        // GeometryReader + clipped: der Tunnel darf das Layout nie vergroessern
+        GeometryReader { g in
+            TimelineView(.animation) { tl in
+                let t = tl.date.timeIntervalSinceReferenceDate * speed
+                ZStack {
+                    ForEach(0..<7, id: \.self) { i in
+                        let p = (t + Double(i) / 7).truncatingRemainder(dividingBy: 1)
+                        let q = CGFloat(p)
+                        RoundedRectangle(cornerRadius: 30 + 90 * q, style: .continuous)
+                            .stroke(Theme.cyan.opacity(p * (1 - p) * 4 * strength), lineWidth: 1 + 4 * q)
+                            .frame(width: g.size.width * (0.15 + 1.2 * q * q), height: g.size.height * (0.1 + 1.1 * q * q))
+                    }
                 }
+                .frame(width: g.size.width, height: g.size.height)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .clipped()
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
