@@ -131,6 +131,7 @@ struct VaultFlow: View {
     @State private var newOrbs: [Milestone] = []
     @State private var showOpen = false
     @State private var lastActive = Date.distantPast
+    @State private var leftAt: Date?
     @Environment(\.scenePhase) private var scenePhase
     @State private var doneMinutes = 0
     @State private var startedAt = Date()
@@ -170,7 +171,29 @@ struct VaultFlow: View {
         }
         .onChange(of: info.inside) { _ in tryDive() }
         .fullScreenCover(isPresented: $showOpen) { VaultOpen(items: newOrbs) { showOpen = false; dismiss() } }
-        .onChange(of: scenePhase) { p in if p == .active { lastActive = Date(); upSince = nil } }
+        .onChange(of: scenePhase) { p in
+            let strict = store.hardMode && !UserDefaults.standard.bool(forKey: "stOK")
+            if p == .background && phase == .run && strict {
+                leftAt = Date()
+                let c = UNMutableNotificationContent()
+                c.title = "Zurück in den Tresor"
+                c.body = "Deine Sitzung scheitert in 15 Sekunden."
+                c.sound = .default
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "away", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)))
+            }
+            if p == .active {
+                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["away"])
+                if let l = leftAt {
+                    leftAt = nil
+                    let running = free || end > Date()
+                    if phase == .run && running && Date().timeIntervalSince(l) > 15 {
+                        if free { finishFree() } else { finish(false) }
+                        return
+                    }
+                }
+                lastActive = Date(); upSince = nil
+            }
+        }
         .onReceive(tick) { _ in step() }
         .onChange(of: inPlace) { v in
             if v { shock = false; DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.9)) { shock = true } } }
@@ -374,7 +397,7 @@ struct VaultFlow: View {
             go(.run)
             Sound.shared.play(.lock)
             Live.start(tag: store.tag, start: startedAt, end: free ? nil : end)
-            if store.hardMode { Task { @MainActor in ScreenTime.shared.block() } }
+            if store.hardMode && UserDefaults.standard.bool(forKey: "stOK") { Task { @MainActor in ScreenTime.shared.block() } }
             Feedback.impact(.heavy)
             if !free {
             let c = UNMutableNotificationContent()

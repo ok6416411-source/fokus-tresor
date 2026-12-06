@@ -9,11 +9,14 @@ final class ScreenTime: ObservableObject {
     static let shared = ScreenTime()
     @Published var selection = FamilyActivitySelection() { didSet { save() } }
     @Published var status = ""
+    @Published var authorized = false
     private let shield = ManagedSettingsStore()
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "famsel"),
            let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: d) { selection = s }
+        authorized = AuthorizationCenter.shared.authorizationStatus == .approved
+        UserDefaults.standard.set(authorized, forKey: "stOK")
     }
 
     private func save() {
@@ -28,8 +31,12 @@ final class ScreenTime: ObservableObject {
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
             status = ""
+            authorized = true
+            UserDefaults.standard.set(true, forKey: "stOK")
             return true
         } catch {
+            authorized = false
+            UserDefaults.standard.set(false, forKey: "stOK")
             status = "Bildschirmzeit ist in dieser Installation nicht freigegeben. Dafür braucht die App die Family-Controls-Berechtigung (bezahltes Apple-Entwicklerkonto, Signierung in Xcode)."
             return false
         }

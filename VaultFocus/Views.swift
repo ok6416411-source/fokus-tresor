@@ -413,17 +413,19 @@ struct SettingsView: View {
     private var hardCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Harter Modus (Bildschirmzeit)", isOn: Binding(
+                Toggle("Harter Modus", isOn: Binding(
                     get: { s.hardMode },
                     set: { v in
-                        if v { Task { s.hardMode = await st.authorize() } } else { s.hardMode = false }
+                        s.hardMode = v
+                        if v { Task { _ = await st.authorize() } }
                     })).tint(Theme.cyan)
-                Text("Die gewählten Apps werden während einer Sitzung gesperrt. Die Zeit läuft im Hintergrund weiter und erscheint als Live-Aktivität auf dem Sperrbildschirm und in der Dynamic Island.")
+                Text(st.authorized
+                     ? "Die gewählten Apps werden während einer Sitzung gesperrt. Die Zeit läuft im Hintergrund weiter und erscheint als Live-Aktivität."
+                     : "Verlässt du die App während einer Sitzung länger als 15 Sekunden, scheitert sie. Die Zeit erscheint als Live-Aktivität auf dem Sperrbildschirm und in der Dynamic Island.")
                     .font(.footnote).foregroundColor(.gray)
-                if s.hardMode {
+                if s.hardMode && st.authorized {
                     GhostButton(title: st.hasSelection ? "Apps ändern" : "Apps auswählen", icon: "apps.iphone", sound: .select) { showPicker = true }
                 }
-                if !st.status.isEmpty { Text(st.status).font(.footnote).foregroundColor(.orange) }
             }
         }
         .familyActivityPicker(isPresented: $showPicker, selection: $st.selection)
