@@ -1,0 +1,11 @@
+# Variante MIT Family-Controls-Berechtigung (Bildschirmzeit / Harter Modus).
+# Braucht ein bezahltes Apple-Developer-Konto mit Family Controls und Signierung in Xcode:
+#   xcodegen generate --spec project-screentime.yml
+include:
+  - project.yml
+targets:
+  VaultFocus:
+    entitlements:
+      path: VaultFocus/VaultFocus.entitlements
+      properties:
+        com.apple.developer.family-controls: true

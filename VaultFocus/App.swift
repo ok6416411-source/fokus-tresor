@@ -37,6 +37,18 @@ final class Store: ObservableObject {
     @Published var tag: String = UserDefaults.standard.string(forKey: "tag") ?? "Arbeit" {
         didSet { UserDefaults.standard.set(tag, forKey: "tag") }
     }
+    @Published var unlocked: [String: Double] = (UserDefaults.standard.dictionary(forKey: "unlocked") as? [String: Double]) ?? [:] {
+        didSet { UserDefaults.standard.set(unlocked, forKey: "unlocked") }
+    }
+    @Published var claimed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "claimed") ?? []) {
+        didSet { UserDefaults.standard.set(Array(claimed), forKey: "claimed") }
+    }
+    @Published var friendsAdded: Int = UserDefaults.standard.integer(forKey: "friendsAdded") {
+        didSet { UserDefaults.standard.set(friendsAdded, forKey: "friendsAdded") }
+    }
+    @Published var hardMode: Bool = UserDefaults.standard.bool(forKey: "hard") {
+        didSet { UserDefaults.standard.set(hardMode, forKey: "hard") }
+    }
     static let tags: [(String, String)] = [("Arbeit", "briefcase.fill"), ("Lernen", "book.fill"), ("Lesen", "text.book.closed.fill"), ("Sport", "figure.run"), ("Sonstiges", "circle.grid.2x2.fill")]
     @Published var remindOn: Bool = (UserDefaults.standard.object(forKey: "remind") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(remindOn, forKey: "remind") }
@@ -81,7 +93,7 @@ final class Store: ObservableObject {
         let f = ISO8601DateFormatter()
         return "Datum,Minuten,Kategorie\n" + sessions.map { "\(f.string(from: $0.date)),\($0.minutes),\($0.tag ?? "")" }.joined(separator: "\n")
     }
-    func reset() { sessions = []; xp = 0; save() }
+    func reset() { sessions = []; xp = 0; unlocked = [:]; claimed = []; friendsAdded = 0; save() }
     func save() { if let d = try? JSONEncoder().encode(sessions) { UserDefaults.standard.set(d, forKey: "s") } }
     func minutes(on d: Date) -> Int { sessions.filter { cal.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.minutes } }
     func ago(_ i: Int) -> Date { cal.date(byAdding: .day, value: -i, to: Date())! }
@@ -106,7 +118,7 @@ final class Store: ObservableObject {
     }
 }
 
-enum AppTab: Hashable { case home, progress, board, settings }
+enum AppTab: Hashable { case home, progress, board, collection, settings }
 
 @main struct FokusApp: App {
     @StateObject var store = Store()
@@ -122,6 +134,7 @@ enum AppTab: Hashable { case home, progress, board, settings }
                 HomeView().tabItem { Label("Start", systemImage: "lock.shield.fill") }.tag(AppTab.home)
                 ProgressTab().tabItem { Label("Fortschritt", systemImage: "chart.bar.fill") }.tag(AppTab.progress)
                 LeaderboardView().tabItem { Label("Rangliste", systemImage: "trophy.fill") }.tag(AppTab.board)
+                CollectionView().tabItem { Label("Sammlung", systemImage: "sparkles") }.tag(AppTab.collection)
                 SettingsView().tabItem { Label("Einstellungen", systemImage: "gearshape.fill") }.tag(AppTab.settings)
             }
             .tint(.white)
@@ -131,9 +144,10 @@ enum AppTab: Hashable { case home, progress, board, settings }
                 Sound.shared.play(.tap)
                 Feedback.impact(.light)
             }
-            .onAppear { store.refreshReminders(); store.syncBoard() }
+            .onAppear { store.refreshReminders(); store.syncBoard(); store.checkMilestones() }
             .onChange(of: scenePhase) { _ in store.refreshReminders() }
-            .onChange(of: store.sessions.count) { _ in store.refreshReminders() }
+            .onChange(of: store.sessions.count) { _ in store.refreshReminders(); store.checkMilestones() }
+            .onChange(of: store.friendsAdded) { _ in store.checkMilestones() }
             .onChange(of: store.goal) { _ in store.refreshReminders() }
             .onChange(of: store.remindOn) { _ in store.refreshReminders() }
             .onChange(of: store.remindStart) { _ in store.refreshReminders() }

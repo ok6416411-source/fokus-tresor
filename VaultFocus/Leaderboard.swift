@@ -31,6 +31,7 @@ struct LeaderboardView: View {
     private func refresh() async {
         await b.sync(xp: s.xp, streak: s.streak, minutes: s.total, name: s.playerName)
         await b.load()
+        s.friendsAdded = max(s.friendsAdded, max(0, b.friends.count - 1))
     }
 
     private var profileCard: some View {
@@ -119,7 +120,7 @@ struct LeaderboardView: View {
                     .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
                 GhostButton(title: "Hinzufügen", icon: "person.badge.plus", sound: .select) {
                     let c = friendCode
-                    Task { note = await b.addFriend(c); if note == "Freund hinzugefügt" { friendCode = "" } }
+                    Task { note = await b.addFriend(c); if note == "Freund hinzugefügt" { friendCode = ""; s.friendsAdded = max(s.friendsAdded, max(0, b.friends.count - 1)) } }
                 }
                 if !note.isEmpty { Text(note).font(.footnote).foregroundColor(.gray) }
             }

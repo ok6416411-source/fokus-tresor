@@ -1,0 +1,285 @@
+import SwiftUI
+
+struct SplitMix: RandomNumberGenerator {
+    var s: UInt64
+    mutating func next() -> UInt64 {
+        s &+= 0x9E3779B97F4A7C15
+        var z = s
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+func fnv1a(_ s: String) -> UInt64 {
+    var h: UInt64 = 14695981039346656037
+    for b in s.utf8 { h ^= UInt64(b); h = h &* 1099511628211 }
+    return h
+}
+
+func orbColor(_ h: Double, _ s: Double, _ b: Double, _ a: Double = 1) -> Color {
+    Color(hue: h.truncatingRemainder(dividingBy: 1), saturation: min(1, max(0, s)), brightness: min(1, max(0, b)), opacity: a)
+}
+
+/// Jeder Orb wird deterministisch aus seiner Meilenstein-ID erzeugt: Farben, Muster, Schweif, Bubbleness
+struct OrbSpec {
+    var hues: [Double]
+    var sat: Double
+    var bri: Double
+    var pattern: Int      // 0 glatt, 1 Streifen, 2 Punkte, 3 Ringe, 4 Spirale, 5 Wellen, 6 Funken, 7 Blasen, 8 Marmor
+    var patScale: Double
+    var patAngle: Double
+    var trail: Int        // 0 keiner, 1 Komet, 2 Funken, 3 Band, 4 Echo-Ringe
+    var trailLen: Double
+    var bubble: Double
+    var speed: Double
+    var glow: Double
+    var rarity: Int
+
+    init(seed: String, rarity: Int) {
+        var g = SplitMix(s: fnv1a(seed))
+        func r(_ a: Double, _ b: Double) -> Double { Double.random(in: a...b, using: &g) }
+        let base = r(0, 1)
+        let spread = r(0.08, 0.5)
+        let n = 2 + min(2, rarity / 2 + Int(r(0, 1.6)))
+        var hs: [Double] = []
+        for i in 0..<n {
+            let sign: Double = r(0, 1) < 0.5 ? 1.0 : -1.0
+            hs.append((base + spread * Double(i) * sign + 2).truncatingRemainder(dividingBy: 1))
+        }
+        hues = hs
+        sat = r(0.55, 0.95)
+        bri = r(0.8, 1.0)
+        pattern = Int(r(0, 8.999))
+        patScale = r(0.6, 1.6)
+        patAngle = r(0, 6.28)
+        trail = (rarity == 0 && r(0, 1) < 0.4) ? 0 : Int(r(1, 4.99))
+        trailLen = r(0.7, 1.6) + Double(rarity) * 0.15
+        bubble = r(0.05, 0.2)
+        speed = r(0.6, 1.5)
+        glow = 0.25 + Double(rarity) * 0.12 + r(0, 0.1)
+        self.rarity = rarity
+    }
+}
+
+func rarityColor(_ r: Int) -> Color {
+    [Color.gray, Color.cyan, Color.purple, Color.orange, Color.pink][min(4, max(0, r))]
+}
+
+/// Wabbelnder, blubbernder Orb. Beruehren und druecken laesst ihn schwabbeln.
+struct OrbView: View {
+    let spec: OrbSpec
+    var interactive = false
+    @State private var touchAt = Date.distantPast
+    @State private var down = false
+    @State private var ang = 0.0
+
+    var body: some View {
+        GeometryReader { g in
+            TimelineView(.animation) { tl in
+                Canvas { ctx, size in draw(ctx, size, tl.date) }
+            }
+            .contentShape(Rectangle())
+            .gesture(drag(g.size), including: interactive ? .all : .none)
+        }
+    }
+
+    private func drag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { v in
+                ang = atan2(Double(v.location.y - size.height / 2), Double(v.location.x - size.width / 2))
+                if !down { down = true; touchAt = Date(); Feedback.impact(.soft) }
+            }
+            .onEnded { _ in down = false; touchAt = Date(); Feedback.impact(.light) }
+    }
+
+    private func star(_ c: CGPoint, _ r: CGFloat) -> Path {
+        var p = Path()
+        for i in 0..<8 {
+            let a = Double(i) / 8 * 2 * Double.pi - Double.pi / 2
+            let rr = i % 2 == 0 ? r : r * 0.3
+            let pt = CGPoint(x: c.x + CGFloat(cos(a)) * rr, y: c.y + CGFloat(sin(a)) * rr)
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    private func circle(_ c: CGPoint, _ r: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+    }
+
+    private func blob(_ ctr: CGPoint, _ R: CGFloat, _ t: Double, _ d: Double) -> Path {
+        var p = Path()
+        let n = 72
+        for i in 0...n {
+            let a = Double(i) / Double(n) * 2 * Double.pi
+            var rr = 1.0 + spec.bubble * (0.55 * sin(3 * a + t * 1.3 * spec.speed) + 0.32 * sin(5 * a - t * 1.7 * spec.speed + 1) + 0.25 * sin(2 * a + t * 0.9 * spec.speed + 2))
+            let k = cos(a - ang)
+            rr -= d * pow(max(0, k), 1.4)
+            rr += d * 0.45 * pow(max(0, -k), 1.4)
+            let pt = CGPoint(x: ctr.x + CGFloat(cos(a) * rr) * R, y: ctr.y + CGFloat(sin(a) * rr) * R)
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    private func draw(_ c: GraphicsContext, _ size: CGSize, _ date: Date) {
+        var ctx = c
+        let t = date.timeIntervalSinceReferenceDate
+        let w = size.width, h = size.height, m = min(w, h)
+        let R = m * (spec.trail == 0 ? 0.32 : 0.27)
+        let amp: CGFloat = spec.trail == 0 ? 0.035 : 0.13
+        func pos(_ tt: Double) -> CGPoint {
+            CGPoint(x: w / 2 + CGFloat(cos(tt * 0.8 * spec.speed)) * m * amp, y: h / 2 + CGFloat(sin(tt * 1.1 * spec.speed)) * m * amp * 0.8)
+        }
+        let c0 = pos(t)
+        let hc = spec.hues
+        let c1 = orbColor(hc[0], spec.sat, spec.bri)
+        let c2 = orbColor(hc[1], spec.sat, spec.bri)
+        let c3 = orbColor(hc[hc.count > 2 ? 2 : 1], spec.sat * 0.8, 1)
+
+        // Beruehrung: Eindruecken und Nachschwingen
+        let dt = date.timeIntervalSince(touchAt)
+        var d = 0.0
+        if down { d = 0.13 * (1 - exp(-dt * 12)) + 0.03 * exp(-dt * 3) * sin(dt * 20) }
+        else if dt < 3 { d = 0.13 * exp(-dt * 2.6) * cos(dt * 16) }
+
+        // Schweif
+        switch spec.trail {
+        case 1:
+            for k in stride(from: 14, through: 1, by: -1) {
+                let p = pos(t - Double(k) * 0.06 * spec.trailLen)
+                let f = 1 - Double(k) / 15
+                ctx.fill(circle(p, R * CGFloat(f)), with: .color(c2.opacity(0.28 * f)))
+            }
+        case 2:
+            for k in 0..<20 {
+                let sd = Double(k)
+                let age = (t * 0.7 + sd * 0.37).truncatingRemainder(dividingBy: 1.3)
+                let p = pos(t - age * 0.25 * spec.trailLen)
+                let o = CGPoint(x: p.x + CGFloat(sin(sd * 12.9) * age) * R * 0.9, y: p.y + CGFloat(cos(sd * 7.7) * age) * R * 0.9)
+                ctx.fill(star(o, R * 0.1 * CGFloat(1.3 - age)), with: .color((k % 2 == 0 ? c3 : Color.white).opacity(1 - age / 1.3)))
+            }
+        case 3:
+            for k in 0..<28 {
+                let p0 = pos(t - Double(k) * 0.035 * spec.trailLen)
+                let p1 = pos(t - Double(k + 1) * 0.035 * spec.trailLen)
+                var seg = Path(); seg.move(to: p0); seg.addLine(to: p1)
+                let f = 1 - Double(k) / 28
+                ctx.stroke(seg, with: .color(c2.opacity(0.5 * f)), style: StrokeStyle(lineWidth: R * 1.4 * CGFloat(f), lineCap: .round))
+            }
+        case 4:
+            for k in 0..<3 {
+                let ph = (t * 0.5 * spec.speed + Double(k) / 3).truncatingRemainder(dividingBy: 1)
+                ctx.stroke(circle(c0, R * CGFloat(1.1 + ph * 0.9)), with: .color(c2.opacity((1 - ph) * 0.5)), lineWidth: 2)
+            }
+        default: break
+        }
+
+        let path = blob(c0, R, t, d)
+        ctx.drawLayer { l in
+            l.addFilter(.shadow(color: c1.opacity(spec.glow + 0.2), radius: R * 0.45, x: 0, y: 0))
+            l.fill(path, with: .color(c1.opacity(0.9)))
+        }
+        let hl = CGPoint(x: c0.x - R * 0.35, y: c0.y - R * 0.4)
+        ctx.fill(path, with: .radialGradient(Gradient(stops: [
+            .init(color: orbColor(hc[0], spec.sat * 0.35, 1), location: 0),
+            .init(color: c1, location: 0.35),
+            .init(color: c2.opacity(0.95), location: 0.85),
+            .init(color: orbColor(hc[1], spec.sat, spec.bri * 0.45), location: 1)
+        ]), center: hl, startRadius: 0, endRadius: R * 1.7))
+
+        // Muster
+        ctx.drawLayer { l in
+            l.clip(to: path)
+            switch spec.pattern {
+            case 1:
+                l.translateBy(x: c0.x, y: c0.y)
+                l.rotate(by: .radians(spec.patAngle + t * 0.15 * spec.speed))
+                let gap = R * 0.34 * CGFloat(spec.patScale)
+                for i in -9...9 { l.fill(Path(CGRect(x: CGFloat(i) * gap, y: -R * 2, width: gap * 0.38, height: R * 4)), with: .color(c3.opacity(0.32))) }
+            case 2:
+                let gap = R * 0.3 * CGFloat(spec.patScale)
+                for i in -6...6 { for j in -6...6 {
+                    let ph = sin(t * 1.5 * spec.speed + Double(i * 3 + j * 5))
+                    let r0 = gap * 0.22 * CGFloat(1 + 0.4 * ph)
+                    let x = c0.x + CGFloat(i) * gap + (j % 2 == 0 ? 0 : gap / 2)
+                    l.fill(circle(CGPoint(x: x, y: c0.y + CGFloat(j) * gap * 0.87), r0), with: .color(c3.opacity(0.4)))
+                } }
+            case 3:
+                for k in 0..<7 {
+                    let ph = (Double(k) / 7 + t * 0.18 * spec.speed).truncatingRemainder(dividingBy: 1)
+                    l.stroke(circle(c0, R * 1.5 * CGFloat(ph)), with: .color(c3.opacity(0.45 * (1 - ph))), lineWidth: R * 0.06)
+                }
+            case 4:
+                for arm in 0..<3 {
+                    var p = Path()
+                    for s in 0...60 {
+                        let th = Double(s) / 60 * 5 + t * 0.6 * spec.speed + Double(arm) * 2.094
+                        let rr = R * 1.4 * CGFloat(Double(s) / 60)
+                        let pt = CGPoint(x: c0.x + CGFloat(cos(th)) * rr, y: c0.y + CGFloat(sin(th)) * rr)
+                        if s == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                    }
+                    l.stroke(p, with: .color(c3.opacity(0.45)), lineWidth: R * 0.12)
+                }
+            case 5:
+                for j in -7...7 {
+                    var p = Path()
+                    for s in 0...30 {
+                        let x = c0.x - R * 1.3 + CGFloat(s) / 30 * R * 2.6
+                        let y = c0.y + CGFloat(j) * R * 0.22 * CGFloat(spec.patScale) + CGFloat(sin(Double(s) * 0.5 + t * 1.2 * spec.speed + Double(j))) * R * 0.07
+                        if s == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                    l.stroke(p, with: .color(c3.opacity(0.35)), lineWidth: R * 0.07)
+                }
+            case 6:
+                for k in 0..<14 {
+                    let a = Double(k) * 2.399
+                    let rr = R * CGFloat(0.15 + 0.8 * Double((k * 37) % 100) / 100)
+                    let tw = 0.5 + 0.5 * sin(t * 2.2 * spec.speed + Double(k) * 1.7)
+                    let pt = CGPoint(x: c0.x + CGFloat(cos(a)) * rr, y: c0.y + CGFloat(sin(a)) * rr)
+                    l.fill(star(pt, R * 0.1 * CGFloat(0.5 + tw)), with: .color(Color.white.opacity(0.35 + 0.5 * tw)))
+                }
+            case 7:
+                for k in 0..<9 {
+                    let ph = (t * 0.12 * spec.speed + Double(k) * 0.113).truncatingRemainder(dividingBy: 1)
+                    let pt = CGPoint(x: c0.x + CGFloat(sin(Double(k) * 2.1)) * R * 0.7, y: c0.y + R * (1.1 - 2.2 * CGFloat(ph)))
+                    let rr = R * CGFloat(0.1 + 0.03 * Double((k * 7) % 5))
+                    l.fill(circle(pt, rr), with: .color(Color.white.opacity(0.08)))
+                    l.stroke(circle(pt, rr), with: .color(Color.white.opacity(0.45)), lineWidth: 1.5)
+                }
+            case 8:
+                l.addFilter(.blur(radius: R * 0.12))
+                for k in 0..<4 {
+                    let a = t * 0.2 * spec.speed + Double(k) * 1.6
+                    let pt = CGPoint(x: c0.x + CGFloat(cos(a)) * R * 0.5, y: c0.y + CGFloat(sin(a * 1.3)) * R * 0.5)
+                    l.fill(circle(pt, R * 0.55), with: .color(orbColor(hc[k % hc.count], 0.9, 1, 0.5)))
+                }
+            default: break
+            }
+        }
+
+        // Schatten unten, Glanz oben, Rand
+        ctx.fill(path, with: .linearGradient(Gradient(colors: [Color.clear, Color.black.opacity(0.35)]),
+                                             startPoint: CGPoint(x: c0.x, y: c0.y), endPoint: CGPoint(x: c0.x, y: c0.y + R * 1.2)))
+        ctx.drawLayer { l in
+            l.clip(to: path)
+            l.addFilter(.blur(radius: R * 0.06))
+            l.fill(Path(ellipseIn: CGRect(x: c0.x - R * 0.62, y: c0.y - R * 0.72, width: R * 0.7, height: R * 0.38)), with: .color(Color.white.opacity(0.75)))
+            l.fill(Path(ellipseIn: CGRect(x: c0.x + R * 0.25, y: c0.y + R * 0.45, width: R * 0.4, height: R * 0.22)), with: .color(c3.opacity(0.55)))
+        }
+        ctx.stroke(path, with: .color(Color.white.opacity(0.35)), lineWidth: max(1, R * 0.025))
+
+        // Seltene Orbs bekommen kreisende Funken
+        if spec.rarity >= 3 {
+            for k in 0..<6 {
+                let a = t * 0.9 * spec.speed + Double(k) * 1.047
+                let pt = CGPoint(x: c0.x + CGFloat(cos(a)) * R * 1.35, y: c0.y + CGFloat(sin(a)) * R * 1.35)
+                let tw = 0.5 + 0.5 * sin(t * 3 + Double(k))
+                ctx.fill(star(pt, R * 0.1 * CGFloat(0.6 + tw * 0.6)), with: .color(Color.white.opacity(0.5 + 0.4 * tw)))
+            }
+        }
+    }
+}

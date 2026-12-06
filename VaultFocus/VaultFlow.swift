@@ -128,6 +128,10 @@ struct VaultFlow: View {
     @State private var diveAnchor = UnitPoint.center
     @State private var shock = true
     @State private var reward = Reward()
+    @State private var newOrbs: [Milestone] = []
+    @State private var showOpen = false
+    @State private var lastActive = Date.distantPast
+    @Environment(\.scenePhase) private var scenePhase
     @State private var doneMinutes = 0
     @State private var startedAt = Date()
     private var free: Bool { minutes == 0 }
@@ -165,11 +169,14 @@ struct VaultFlow: View {
             mm.startDeviceMotionUpdates(to: .main) { m, _ in z = m?.gravity.z ?? 0 }
         }
         .onChange(of: info.inside) { _ in tryDive() }
+        .fullScreenCover(isPresented: $showOpen) { VaultOpen(items: newOrbs) { showOpen = false; dismiss() } }
+        .onChange(of: scenePhase) { p in if p == .active { lastActive = Date(); upSince = nil } }
         .onReceive(tick) { _ in step() }
         .onChange(of: inPlace) { v in
             if v { shock = false; DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.9)) { shock = true } } }
         }
         .onDisappear {
+            Live.stop(); Task { @MainActor in ScreenTime.shared.unblock() }
             mm.stopDeviceMotionUpdates()
             UIApplication.shared.isIdleTimerDisabled = false
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["end"])
@@ -281,9 +288,15 @@ struct VaultFlow: View {
                 }
             }
             .padding(.horizontal, 30)
-            PrimaryButton(title: "Fertig", icon: "checkmark") { dismiss() }
-                .padding(.horizontal, 50)
-                .padding(.top, 6)
+            if !newOrbs.isEmpty {
+                PrimaryButton(title: "Tresor öffnen (\(newOrbs.count))", icon: "lock.open.fill", sound: .open) { showOpen = true }
+                    .padding(.horizontal, 50).padding(.top, 6)
+                GhostButton(title: "Später", icon: "clock", sound: .tap) { dismiss() }.padding(.horizontal, 50)
+            } else {
+                PrimaryButton(title: "Fertig", icon: "checkmark") { dismiss() }
+                    .padding(.horizontal, 50)
+                    .padding(.top, 6)
+            }
         }
     }
 
@@ -360,6 +373,8 @@ struct VaultFlow: View {
             liftLeft = store.grace
             go(.run)
             Sound.shared.play(.lock)
+            Live.start(tag: store.tag, start: startedAt, end: free ? nil : end)
+            if store.hardMode { Task { @MainActor in ScreenTime.shared.block() } }
             Feedback.impact(.heavy)
             if !free {
             let c = UNMutableNotificationContent()
@@ -374,7 +389,7 @@ struct VaultFlow: View {
                 left = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
                 if left <= 0 { finish(true); return }
             }
-            if inPlace {
+            if inPlace || Date().timeIntervalSince(lastActive) < 6 {
                 upSince = nil
                 liftLeft = store.grace
             } else {
@@ -393,10 +408,11 @@ struct VaultFlow: View {
     private func finishFree() { finish(left >= 60) }
 
     private func finish(_ ok: Bool) {
+        Live.stop(); Task { @MainActor in ScreenTime.shared.unblock() }
         mm.stopDeviceMotionUpdates()
         UIApplication.shared.isIdleTimerDisabled = false
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["end"])
-        if ok { doneMinutes = free ? max(1, left / 60) : minutes; reward = store.award(minutes: doneMinutes, free: free) }
+        if ok { doneMinutes = free ? max(1, left / 60) : minutes; reward = store.award(minutes: doneMinutes, free: free); store.checkMilestones(); newOrbs = store.unclaimed }
         Sound.shared.play(ok ? .success : .fail)
         Feedback.notify(ok ? .success : .error)
         go(ok ? .ok : .fail)

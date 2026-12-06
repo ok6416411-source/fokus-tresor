@@ -1,4 +1,5 @@
 import SwiftUI
+import FamilyControls
 
 // MARK: - Start
 
@@ -339,6 +340,8 @@ struct ProgressTab: View {
 
 struct SettingsView: View {
     @EnvironmentObject var s: Store
+    @ObservedObject private var st = ScreenTime.shared
+    @State private var showPicker = false
     @State private var ask = false
 
     var body: some View {
@@ -350,6 +353,7 @@ struct SettingsView: View {
                     goalCard.appear(0.08)
                     reminderCard.appear(0.12)
                     graceCard.appear(0.16)
+                    hardCard.appear(0.18)
                     modeCard.appear(0.2)
                     feedbackCard.appear(0.24)
                     exportCard.appear(0.28)
@@ -404,6 +408,25 @@ struct SettingsView: View {
                 Stepper("Erinnerungen bis \(s.remindEnd) Uhr", value: $s.remindEnd, in: 12...23)
             }
         }
+    }
+
+    private var hardCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Harter Modus (Bildschirmzeit)", isOn: Binding(
+                    get: { s.hardMode },
+                    set: { v in
+                        if v { Task { s.hardMode = await st.authorize() } } else { s.hardMode = false }
+                    })).tint(Theme.cyan)
+                Text("Die gewählten Apps werden während einer Sitzung gesperrt. Die Zeit läuft im Hintergrund weiter und erscheint als Live-Aktivität auf dem Sperrbildschirm und in der Dynamic Island.")
+                    .font(.footnote).foregroundColor(.gray)
+                if s.hardMode {
+                    GhostButton(title: st.hasSelection ? "Apps ändern" : "Apps auswählen", icon: "apps.iphone", sound: .select) { showPicker = true }
+                }
+                if !st.status.isEmpty { Text(st.status).font(.footnote).foregroundColor(.orange) }
+            }
+        }
+        .familyActivityPicker(isPresented: $showPicker, selection: $st.selection)
     }
 
     private var graceCard: some View {
