@@ -375,7 +375,7 @@ struct VaultFlow: View {
 
     private func startCar() {
         startedAt = Date(); end = startedAt; left = 0; upSince = nil
-        phase = .run; sealed = true; inPlace = true
+        phase = .run; inPlace = true
         UIApplication.shared.isIdleTimerDisabled = true
         Live.start(tag: "Fahrt", start: startedAt, end: nil)
     }
