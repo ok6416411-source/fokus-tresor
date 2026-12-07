@@ -101,7 +101,7 @@ final class IAP: ObservableObject {
     @Published var message = ""
     init() {
         Task { [weak self] in
-            for await r in Transaction.updates { await self?.handle(r) }
+            for await r in StoreKit.Transaction.updates { await self?.handle(r) }
         }
     }
     @MainActor func load() async {
@@ -110,7 +110,7 @@ final class IAP: ObservableObject {
     }
     @MainActor func refresh() async {
         var on = false
-        for await r in Transaction.currentEntitlements {
+        for await r in StoreKit.Transaction.currentEntitlements {
             if case .verified(let t) = r, IAP.ids.contains(t.productID), t.revocationDate == nil { on = true }
         }
         AccountStore.shared.skPro = on
@@ -122,7 +122,7 @@ final class IAP: ObservableObject {
         } catch { message = "Kauf fehlgeschlagen" }
     }
     @MainActor func restore() async { try? await AppStore.sync(); await refresh() }
-    private func handle(_ r: VerificationResult<Transaction>) async {
+    private func handle(_ r: VerificationResult<StoreKit.Transaction>) async {
         if case .verified(let t) = r { await t.finish() }
         await refresh()
     }
