@@ -12,42 +12,42 @@ func makeVault() -> ModelEntity {
     func unlit(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> UnlitMaterial { UnlitMaterial(color: UIColor(red: r, green: g, blue: b, alpha: a)) }
     let edge = unlit(0.85, 0.92, 1.0, 1)
     let glass = unlit(0.7, 0.85, 1.0, 0.10)
-    let root = ModelEntity(mesh: .generateBox(size: [w, h, d], cornerRadius: 0.004), materials: [unlit(0.6, 0.75, 1.0, 0.05)])
-    func add(_ name: String, _ mesh: MeshResource, _ mat: Material, _ p: SIMD3<Float>) {
+    let root = ModelEntity(mesh: MeshResource.generateBox(size: [w, h, d], cornerRadius: 0.004), materials: [unlit(0.6, 0.75, 1.0, 0.05)])
+    func add(_ name: String, _ mesh: MeshResource, _ mat: RealityKit.Material, _ p: SIMD3<Float>) {
         let e = ModelEntity(mesh: mesh, materials: [mat]); e.name = name; e.position = p; root.addChild(e)
     }
-    add("base", .generateBox(size: [w + 0.03, 0.008, d + 0.03], cornerRadius: 0.003),
+    add("base", MeshResource.generateBox(size: [w + 0.03, 0.008, d + 0.03], cornerRadius: 0.003),
         SimpleMaterial(color: UIColor(white: 0.08, alpha: 1), roughness: 0.25, isMetallic: true), [0, -h / 2 + 0.004, 0])
-    add("floor", .generateBox(size: [w * 0.92, 0.0008, d * 0.92]), unlit(0.75, 0.88, 1, 0.35), [0, -h / 2 + 0.0085, 0])
-    add("wf", .generateBox(size: [w, h, 0.0015]), glass, [0, 0, d / 2])
-    add("wb", .generateBox(size: [w, h, 0.0015]), glass, [0, 0, -d / 2])
-    add("wl", .generateBox(size: [0.0015, h, d]), glass, [-w / 2, 0, 0])
-    add("wr", .generateBox(size: [0.0015, h, d]), glass, [w / 2, 0, 0])
+    add("floor", MeshResource.generateBox(size: [w * 0.92, 0.0008, d * 0.92]), unlit(0.75, 0.88, 1, 0.35), [0, -h / 2 + 0.0085, 0])
+    add("wf", MeshResource.generateBox(size: [w, h, 0.0015]), glass, [0, 0, d / 2])
+    add("wb", MeshResource.generateBox(size: [w, h, 0.0015]), glass, [0, 0, -d / 2])
+    add("wl", MeshResource.generateBox(size: [0.0015, h, d]), glass, [-w / 2, 0, 0])
+    add("wr", MeshResource.generateBox(size: [0.0015, h, d]), glass, [w / 2, 0, 0])
     for a: Float in [-1, 1] { for b: Float in [-1, 1] {
-        add("e", .generateBox(size: [w, t, t]), edge, [0, a * h / 2, b * d / 2])
-        add("e", .generateBox(size: [t, h, t]), edge, [a * w / 2, 0, b * d / 2])
-        add("e", .generateBox(size: [t, t, d]), edge, [a * w / 2, b * h / 2, 0])
+        add("e", MeshResource.generateBox(size: [w, t, t]), edge, [0, a * h / 2, b * d / 2])
+        add("e", MeshResource.generateBox(size: [t, h, t]), edge, [a * w / 2, 0, b * d / 2])
+        add("e", MeshResource.generateBox(size: [t, t, d]), edge, [a * w / 2, b * h / 2, 0])
     } }
     var k = 0
     for a: Float in [-1, 1] { for b: Float in [-1, 1] {
-        add("pyl\(k)", .generateSphere(radius: 0.006), unlit(1, 1, 1, 1), [a * w / 2, h / 2, b * d / 2]); k += 1
+        add("pyl\(k)", MeshResource.generateSphere(radius: 0.006), unlit(1, 1, 1, 1), [a * w / 2, h / 2, b * d / 2]); k += 1
     } }
-    add("scan", .generateBox(size: [w * 0.96, 0.0012, d * 0.96]), unlit(0.8, 0.92, 1, 0.45), [0, 0, 0])
+    add("scan", MeshResource.generateBox(size: [w * 0.96, 0.0012, d * 0.96]), unlit(0.8, 0.92, 1, 0.45), [0, 0, 0])
     for i in 0..<2 {
         let r = Entity(); r.name = "rip\(i)"; r.position = [0, -h / 2 + 0.009, 0]
         let m = unlit(0.8, 0.92, 1, 0.6)
         for s: Float in [-1, 1] {
-            let fb = ModelEntity(mesh: .generateBox(size: [w * 0.9, 0.0008, 0.0012]), materials: [m]); fb.position = [0, 0, s * d * 0.45]; r.addChild(fb)
-            let lr = ModelEntity(mesh: .generateBox(size: [0.0012, 0.0008, d * 0.9]), materials: [m]); lr.position = [s * w * 0.45, 0, 0]; r.addChild(lr)
+            let fb = ModelEntity(mesh: MeshResource.generateBox(size: [w * 0.9, 0.0008, 0.0012]), materials: [m]); fb.position = [0, 0, s * d * 0.45]; r.addChild(fb)
+            let lr = ModelEntity(mesh: MeshResource.generateBox(size: [0.0012, 0.0008, d * 0.9]), materials: [m]); lr.position = [s * w * 0.45, 0, 0]; r.addChild(lr)
         }
         root.addChild(r)
     }
     let lid = Entity(); lid.name = "lid"; lid.position = [0, h / 2 + 0.10, 0]
-    let plate = ModelEntity(mesh: .generateBox(size: [w + 0.004, 0.003, d + 0.004], cornerRadius: 0.001), materials: [unlit(0.8, 0.9, 1, 0.22)])
+    let plate = ModelEntity(mesh: MeshResource.generateBox(size: [w + 0.004, 0.003, d + 0.004], cornerRadius: 0.001), materials: [unlit(0.8, 0.9, 1, 0.22)])
     lid.addChild(plate)
     for s: Float in [-1, 1] {
-        let fb = ModelEntity(mesh: .generateBox(size: [w + 0.004, 0.003, t]), materials: [edge]); fb.position = [0, 0.0015, s * (d + 0.004) / 2]; lid.addChild(fb)
-        let lr = ModelEntity(mesh: .generateBox(size: [t, 0.003, d + 0.004]), materials: [edge]); lr.position = [s * (w + 0.004) / 2, 0.0015, 0]; lid.addChild(lr)
+        let fb = ModelEntity(mesh: MeshResource.generateBox(size: [w + 0.004, 0.003, t]), materials: [edge]); fb.position = [0, 0.0015, s * (d + 0.004) / 2]; lid.addChild(fb)
+        let lr = ModelEntity(mesh: MeshResource.generateBox(size: [t, 0.003, d + 0.004]), materials: [edge]); lr.position = [s * (w + 0.004) / 2, 0.0015, 0]; lid.addChild(lr)
     }
     root.addChild(lid)
     root.position.y = h / 2
