@@ -6,7 +6,7 @@ struct Course: Identifiable { let id: String; let title: String; let sub: String
 
 private func Q(_ q: String, _ a: [String], _ c: Int, _ why: String) -> Question { Question(q: q, a: a, c: c, why: why) }
 
-enum Content {
+enum LearnContent {
     static let courses: [Course] = [
         Course(id: "focus", title: "Fokus und Gewohnheiten", sub: "Konzentriert arbeiten, Routinen aufbauen", icon: "scope", lessons: [
             Lesson(id: "focus1", title: "Ablenkung kostet Zeit",
@@ -174,7 +174,7 @@ struct LearnView: View {
                     gameCard("Schach", "Spiele gegen die KI in drei Stufen. Sieg bringt 60 XP.", "crown.fill") { route = .chess }
                     gameCard("Schach-Rätsel", "Setze matt in einem Zug. \(s.puzzleDone.count) von \(Puzzles.all.count) gelöst.", "puzzlepiece.fill") { route = .puzzles }
                     Text("Kurse").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                    ForEach(Content.courses) { c in courseCard(c) }
+                    ForEach(LearnContent.courses) { c in courseCard(c) }
                 }
                 .padding(20)
             }
