@@ -8,6 +8,7 @@ struct HomeView: View {
     @ObservedObject private var acc = AccountStore.shared
     @ObservedObject private var drv = Driving.shared
     @State private var car = false
+    @State private var showStats = false
     @State private var vault = false
     @State private var custom = false
     @State private var pulse = false
@@ -50,11 +51,15 @@ struct HomeView: View {
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(Capsule().fill(Color.white)).foregroundColor(.black)
             }
+            Button { showStats = true } label: {
+                Image(systemName: "chart.bar.fill").foregroundColor(Theme.cyan).padding(10).background(Circle().fill(Color.white.opacity(0.1)))
+            }.buttonStyle(.plain)
             Label("\(s.xp)", systemImage: "bolt.fill").foregroundColor(Theme.cyan)
                 .font(.headline)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Capsule().fill(Color.white.opacity(0.1)))
         }
+        .sheet(isPresented: $showStats) { ZStack { BG(); ProgressTab() } }
     }
 
     private var streakHero: some View {

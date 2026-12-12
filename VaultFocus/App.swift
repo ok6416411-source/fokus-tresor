@@ -50,6 +50,13 @@ final class Store: ObservableObject {
     @Published var hardMode: Bool = UserDefaults.standard.bool(forKey: "hard") {
         didSet { UserDefaults.standard.set(hardMode, forKey: "hard") }
     }
+    @Published var lessonDone: [String: Int] = (UserDefaults.standard.dictionary(forKey: "lessonDone") as? [String: Int]) ?? [:] {
+        didSet { UserDefaults.standard.set(lessonDone, forKey: "lessonDone") }
+    }
+    @Published var puzzleDone: [Int] = (UserDefaults.standard.array(forKey: "puzzleDone") as? [Int]) ?? [] {
+        didSet { UserDefaults.standard.set(puzzleDone, forKey: "puzzleDone") }
+    }
+    func addXP(_ n: Int) { xp += AccountStore.shared.isPro ? Int(Double(n) * 1.25) : n }
     static let tags: [(String, String)] = [("Arbeit", "briefcase.fill"), ("Lernen", "book.fill"), ("Lesen", "text.book.closed.fill"), ("Sport", "figure.run"), ("Sonstiges", "circle.grid.2x2.fill")]
     @Published var remindOn: Bool = (UserDefaults.standard.object(forKey: "remind") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(remindOn, forKey: "remind") }
@@ -103,7 +110,7 @@ final class Store: ObservableObject {
         let f = ISO8601DateFormatter()
         return "Datum,Minuten,Kategorie\n" + sessions.map { "\(f.string(from: $0.date)),\($0.minutes),\($0.tag ?? "")" }.joined(separator: "\n")
     }
-    func reset() { sessions = []; xp = 0; unlocked = [:]; claimed = []; friendsAdded = 0; save() }
+    func reset() { sessions = []; xp = 0; unlocked = [:]; claimed = []; friendsAdded = 0; lessonDone = [:]; puzzleDone = []; save() }
     func save() { if let d = try? JSONEncoder().encode(sessions) { UserDefaults.standard.set(d, forKey: "s") } }
     func minutes(on d: Date) -> Int { sessions.filter { cal.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.minutes } }
     func ago(_ i: Int) -> Date { cal.date(byAdding: .day, value: -i, to: Date())! }
@@ -128,7 +135,7 @@ final class Store: ObservableObject {
     }
 }
 
-enum AppTab: Hashable { case home, progress, board, collection, settings }
+enum AppTab: Hashable { case home, progress, learn, board, collection, settings }
 
 @main struct FokusApp: App {
     @StateObject var store = Store()
@@ -144,7 +151,7 @@ enum AppTab: Hashable { case home, progress, board, collection, settings }
         WindowGroup {
             TabView(selection: $tab) {
                 HomeView().tabItem { Label("Start", systemImage: "lock.shield.fill") }.tag(AppTab.home)
-                ProgressTab().tabItem { Label("Fortschritt", systemImage: "chart.bar.fill") }.tag(AppTab.progress)
+                LearnView().tabItem { Label("Lernen", systemImage: "graduationcap.fill") }.tag(AppTab.learn)
                 LeaderboardView().tabItem { Label("Rangliste", systemImage: "trophy.fill") }.tag(AppTab.board)
                 CollectionView().tabItem { Label("Sammlung", systemImage: "sparkles") }.tag(AppTab.collection)
                 SettingsView().tabItem { Label("Einstellungen", systemImage: "gearshape.fill") }.tag(AppTab.settings)
