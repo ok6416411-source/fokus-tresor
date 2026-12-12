@@ -6,16 +6,52 @@ import UserNotifications
 
 // MARK: - AR-Tresor
 
+/// Tresor-Box 2.0: Metall-Sockel, Glaswände, leuchtende Kanten, Eck-Pylonen, Scan-Strahl, Pulswellen und ein Deckel, der sich schließt
 func makeVault() -> ModelEntity {
-    let w: Float = 0.10, h: Float = 0.05, d: Float = 0.18, t: Float = 0.002
-    let edge = UnlitMaterial(color: UIColor(red: 0.5, green: 0.9, blue: 1, alpha: 1))
-    let root = ModelEntity(mesh: .generateBox(size: [w, h, d], cornerRadius: 0.004), materials: [UnlitMaterial(color: UIColor(red: 0.4, green: 0.7, blue: 1, alpha: 0.18))])
-    func e(_ size: SIMD3<Float>, _ p: SIMD3<Float>) { let m = ModelEntity(mesh: .generateBox(size: size), materials: [edge]); m.position = p; root.addChild(m) }
+    let w: Float = 0.11, h: Float = 0.055, d: Float = 0.19, t: Float = 0.0025
+    func unlit(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> UnlitMaterial { UnlitMaterial(color: UIColor(red: r, green: g, blue: b, alpha: a)) }
+    let edge = unlit(0.85, 0.92, 1.0, 1)
+    let glass = unlit(0.7, 0.85, 1.0, 0.10)
+    let root = ModelEntity(mesh: .generateBox(size: [w, h, d], cornerRadius: 0.004), materials: [unlit(0.6, 0.75, 1.0, 0.05)])
+    func add(_ name: String, _ mesh: MeshResource, _ mat: Material, _ p: SIMD3<Float>) {
+        let e = ModelEntity(mesh: mesh, materials: [mat]); e.name = name; e.position = p; root.addChild(e)
+    }
+    add("base", .generateBox(size: [w + 0.03, 0.008, d + 0.03], cornerRadius: 0.003),
+        SimpleMaterial(color: UIColor(white: 0.08, alpha: 1), roughness: 0.25, isMetallic: true), [0, -h / 2 + 0.004, 0])
+    add("floor", .generateBox(size: [w * 0.92, 0.0008, d * 0.92]), unlit(0.75, 0.88, 1, 0.35), [0, -h / 2 + 0.0085, 0])
+    add("wf", .generateBox(size: [w, h, 0.0015]), glass, [0, 0, d / 2])
+    add("wb", .generateBox(size: [w, h, 0.0015]), glass, [0, 0, -d / 2])
+    add("wl", .generateBox(size: [0.0015, h, d]), glass, [-w / 2, 0, 0])
+    add("wr", .generateBox(size: [0.0015, h, d]), glass, [w / 2, 0, 0])
     for a: Float in [-1, 1] { for b: Float in [-1, 1] {
-        e([w, t, t], [0, a * h / 2, b * d / 2]); e([t, h, t], [a * w / 2, 0, b * d / 2]); e([t, t, d], [a * w / 2, b * h / 2, 0])
+        add("e", .generateBox(size: [w, t, t]), edge, [0, a * h / 2, b * d / 2])
+        add("e", .generateBox(size: [t, h, t]), edge, [a * w / 2, 0, b * d / 2])
+        add("e", .generateBox(size: [t, t, d]), edge, [a * w / 2, b * h / 2, 0])
     } }
+    var k = 0
+    for a: Float in [-1, 1] { for b: Float in [-1, 1] {
+        add("pyl\(k)", .generateSphere(radius: 0.006), unlit(1, 1, 1, 1), [a * w / 2, h / 2, b * d / 2]); k += 1
+    } }
+    add("scan", .generateBox(size: [w * 0.96, 0.0012, d * 0.96]), unlit(0.8, 0.92, 1, 0.45), [0, 0, 0])
+    for i in 0..<2 {
+        let r = Entity(); r.name = "rip\(i)"; r.position = [0, -h / 2 + 0.009, 0]
+        let m = unlit(0.8, 0.92, 1, 0.6)
+        for s: Float in [-1, 1] {
+            let fb = ModelEntity(mesh: .generateBox(size: [w * 0.9, 0.0008, 0.0012]), materials: [m]); fb.position = [0, 0, s * d * 0.45]; r.addChild(fb)
+            let lr = ModelEntity(mesh: .generateBox(size: [0.0012, 0.0008, d * 0.9]), materials: [m]); lr.position = [s * w * 0.45, 0, 0]; r.addChild(lr)
+        }
+        root.addChild(r)
+    }
+    let lid = Entity(); lid.name = "lid"; lid.position = [0, h / 2 + 0.10, 0]
+    let plate = ModelEntity(mesh: .generateBox(size: [w + 0.004, 0.003, d + 0.004], cornerRadius: 0.001), materials: [unlit(0.8, 0.9, 1, 0.22)])
+    lid.addChild(plate)
+    for s: Float in [-1, 1] {
+        let fb = ModelEntity(mesh: .generateBox(size: [w + 0.004, 0.003, t]), materials: [edge]); fb.position = [0, 0.0015, s * (d + 0.004) / 2]; lid.addChild(fb)
+        let lr = ModelEntity(mesh: .generateBox(size: [t, 0.003, d + 0.004]), materials: [edge]); lr.position = [s * (w + 0.004) / 2, 0.0015, 0]; lid.addChild(lr)
+    }
+    root.addChild(lid)
     root.position.y = h / 2
-    root.generateCollisionShapes(recursive: true)
+    root.collision = CollisionComponent(shapes: [.generateBox(size: [w, h, d])])
     return root
 }
 
@@ -31,6 +67,7 @@ struct ARBox: UIViewRepresentable {
     @Binding var placed: Bool
     var resetID: Int
     var info: ARInfo
+    var sealed: Bool = false
 
     func makeCoordinator() -> Coord { Coord(self) }
 
@@ -51,9 +88,10 @@ struct ARBox: UIViewRepresentable {
         if c.lastReset != resetID {
             c.lastReset = resetID
             if let a = c.anchor { v.scene.removeAnchor(a); c.anchor = nil }
-            c.vault = nil; c.placed = false
+            c.vault = nil; c.placed = false; c.parts = [:]; c.sealedNow = false
             info.placed = false; info.inside = false; info.tracking = false; info.lastInside = false
         }
+        c.setSealed(sealed)
     }
 
     static func dismantleUIView(_ v: ARView, coordinator: Coord) { v.session.pause() }
@@ -65,11 +103,21 @@ struct ARBox: UIViewRepresentable {
         var placed = false
         var anchor: AnchorEntity?
         var lastReset = 0
+        var parts: [String: Entity] = [:]
+        var sealedNow = false
         init(_ p: ARBox) { self.p = p }
 
         // Dauerhafte Prüfung: liegt das Handy (Kamera) am platzierten Tresor?
         func session(_ session: ARSession, didUpdate frame: ARFrame) {
             guard let m = vault else { return }
+            let tt = Float(frame.timestamp)
+            if let scanE = parts["scan"] { scanE.position.y = sinf(tt * 1.6) * 0.022 }
+            for i in 0..<2 {
+                if let r = parts["rip\(i)"] { let ph = (tt * 0.6 + Float(i) * 0.5).truncatingRemainder(dividingBy: 1); r.scale = [1 + ph * 0.45, 1, 1 + ph * 0.45] }
+            }
+            for i in 0..<4 {
+                if let pyl = parts["pyl\(i)"] { let kk = 1 + 0.3 * sinf(tt * 3 + Float(i)); pyl.scale = [kk, kk, kk] }
+            }
             let t = frame.camera.transform.columns.3
             let vp = m.position(relativeTo: nil)
             let sc = max(0.5, m.scale(relativeTo: nil).x)
@@ -84,6 +132,15 @@ struct ARBox: UIViewRepresentable {
             if p.info.inside != inside || p.info.tracking != tracking { p.info.inside = inside; p.info.tracking = tracking }
         }
 
+        func setSealed(_ s: Bool) {
+            guard s != sealedNow, let lid = parts["lid"], let m = vault else { return }
+            sealedNow = s
+            let y: Float = s ? 0.0295 : 0.1275
+            lid.move(to: RealityKit.Transform(scale: [1, 1, 1], rotation: lid.orientation, translation: [0, y, 0]),
+                     relativeTo: m, duration: s ? 0.45 : 0.6, timingFunction: s ? .easeIn : .easeOut)
+            if s { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { Feedback.impact(.heavy) } }
+        }
+
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard let v = view, !placed,
                   let r = v.raycast(from: g.location(in: v), allowing: .estimatedPlane, alignment: .horizontal).first else { return }
@@ -96,6 +153,15 @@ struct ARBox: UIViewRepresentable {
             // Reinpoppen: Tresor wächst aus dem Nichts auf Normalgröße
             m.move(to: RealityKit.Transform(scale: [1, 1, 1], rotation: m.orientation, translation: target),
                    relativeTo: m.parent, duration: 0.45, timingFunction: .easeOut)
+            // Aufbau-Animation: Teile erscheinen nacheinander
+            for (i, ch) in m.children.enumerated() {
+                parts[ch.name] = ch
+                let target = ch.transform
+                ch.scale = [0.001, 0.001, 0.001]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04 * Double(i)) {
+                    ch.move(to: target, relativeTo: m, duration: 0.3, timingFunction: .easeOut)
+                }
+            }
             v.installGestures([.translation, .rotation, .scale], for: m)
             anchor = a
             vault = m
@@ -154,9 +220,9 @@ struct VaultFlow: View {
         ZStack {
             BG()
             if !car {
-            ARBox(placed: $placed, resetID: resetID, info: info).ignoresSafeArea()
-                .scaleEffect(diving ? 7 : 1, anchor: diveAnchor)
-                .blur(radius: diving ? 14 : 0)
+            ARBox(placed: $placed, resetID: resetID, info: info, sealed: diving || phase != .place).ignoresSafeArea()
+                .scaleEffect(diving ? 2.4 : 1, anchor: diveAnchor)
+                .blur(radius: diving ? 8 : 0)
                 .animation(.easeIn(duration: 1.0), value: diving)
                 .opacity(phase == .place ? 1 : 0).allowsHitTesting(phase == .place)
             }
@@ -271,25 +337,71 @@ struct VaultFlow: View {
         }
     }
 
-    private func ringView(_ text: String, _ time: String, _ progress: Double, _ icon: String, tint: Color?) -> some View {
-        VStack(spacing: 28) {
-            ZStack {
-                GlowRing(progress: progress, lineWidth: 12)
-                Circle().stroke(Theme.cyan, lineWidth: 3).frame(width: 240, height: 240)
-                    .scaleEffect(shock ? 2.2 : 0.7).opacity(shock ? 0 : 0.9)
-                Image(systemName: icon)
-                    .font(.system(size: 54))
-                    .foregroundStyle(Theme.glow)
-                    .scaleEffect(pulse ? 1.12 : 0.95)
+    private var previewXP: Int {
+        let base = free ? max(1, left / 60) : 10 + minutes * 3
+        return AccountStore.shared.isPro ? Int(Double(base) * 1.25) : base
+    }
+
+    private func dial(progress: Double, accent: Color) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [accent.opacity(pulse ? 0.22 : 0.07), .clear], center: .center, startRadius: 40, endRadius: 200))
+                .frame(width: 400, height: 400)
+            TimelineView(.animation) { tl in
+                Canvas { ctx, size in
+                    let c = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let R = min(size.width, size.height) / 2 - 6
+                    for i in 0..<60 {
+                        let a = Double(i) / 60 * 2 * Double.pi - Double.pi / 2
+                        let long = i % 5 == 0
+                        let r1 = R - (long ? 22 : 13)
+                        var p = Path()
+                        p.move(to: CGPoint(x: c.x + CGFloat(cos(a)) * r1, y: c.y + CGFloat(sin(a)) * r1))
+                        p.addLine(to: CGPoint(x: c.x + CGFloat(cos(a)) * R, y: c.y + CGFloat(sin(a)) * R))
+                        let lit = Double(i) / 60 < progress
+                        ctx.stroke(p, with: .color(lit ? accent : Color.white.opacity(long ? 0.35 : 0.16)),
+                                   style: StrokeStyle(lineWidth: long ? 3 : 2, lineCap: .round))
+                    }
+                    let sa = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60) / 60 * 2 * Double.pi - Double.pi / 2
+                    let sp = CGPoint(x: c.x + CGFloat(cos(sa)) * (R - 34), y: c.y + CGFloat(sin(sa)) * (R - 34))
+                    ctx.fill(Path(ellipseIn: CGRect(x: sp.x - 4, y: sp.y - 4, width: 8, height: 8)), with: .color(Color.white.opacity(0.9)))
+                }
             }
-            .frame(width: 240, height: 240)
-            Text(time).font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+            .frame(width: 300, height: 300)
+            Circle().stroke(Color.white.opacity(0.08), lineWidth: 1).frame(width: 214, height: 214)
+            Circle().stroke(accent, lineWidth: 2).frame(width: 250, height: 250)
+                .scaleEffect(shock ? 1.6 : 0.8).opacity(shock ? 0 : 0.9)
+        }
+    }
+
+    private func ringView(_ text: String, _ time: String, _ progress: Double, _ icon: String, tint: Color?) -> some View {
+        let warn = tint != nil
+        let accent: Color = warn ? .orange : Theme.cyan
+        let caption: String = car ? "Fahrt" : (free ? "Freemodus" : (phase == .run ? "Fertig um \(end.formatted(date: .omitted, time: .shortened))" : "Dauer \(minutes) Min"))
+        return VStack(spacing: 22) {
+            HStack(spacing: 8) {
+                Circle().fill(accent).frame(width: 8, height: 8).opacity(pulse ? 1 : 0.3)
+                Text(phase == .wait ? "BEREIT" : (warn ? "ACHTUNG" : "VERSCHLOSSEN")).font(.caption.weight(.bold)).tracking(3)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(Color.white.opacity(0.08)))
+            ZStack {
+                dial(progress: progress, accent: accent)
+                VStack(spacing: 4) {
+                    Image(systemName: icon).font(.title3).foregroundColor(accent).scaleEffect(pulse ? 1.12 : 0.95)
+                    Text(time).font(.system(size: 62, weight: .semibold, design: .rounded).monospacedDigit())
+                        .minimumScaleFactor(0.6).lineLimit(1)
+                    Text(caption).font(.footnote.weight(.medium)).foregroundColor(Color.white.opacity(0.55))
+                }
+                .frame(width: 210)
+            }
+            .frame(width: 300, height: 300)
             Text(text)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundColor(tint ?? Color.gray)
-                .padding(.horizontal)
+                .multilineTextAlignment(.center).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .foregroundColor(tint ?? Color.gray).padding(.horizontal)
+            if phase == .run {
+                Label("ca. +\(previewXP) XP", systemImage: "bolt.fill").font(.footnote.weight(.semibold)).foregroundColor(Theme.cyan)
+                    .padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(Color.white.opacity(0.07)))
+            }
             GhostButton(title: free && phase == .run ? (car ? "Fahrt beenden" : "Sitzung beenden") : "Abbrechen", icon: "xmark", sound: .tap) { cancelTapped() }
                 .padding(.horizontal, 60)
         }
