@@ -152,31 +152,101 @@ enum LearnRoute: Identifiable {
     }
 }
 
+struct Mascot: View {
+    @State private var bob = false
+    private var eye: some View {
+        ZStack {
+            Circle().fill(Color.white).frame(width: 15, height: 15)
+            Circle().fill(Color.black).frame(width: 7, height: 7).offset(x: 1.5)
+        }
+    }
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.88), Color(white: 0.55)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 54, height: 46)
+            HStack(spacing: 8) { eye; eye }.offset(y: 2)
+            Image(systemName: "lock.fill").font(.system(size: 9)).foregroundColor(Color.black.opacity(0.45)).offset(y: -17)
+        }
+        .offset(y: bob ? -4 : 3)
+        .onAppear { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { bob = true } }
+    }
+}
+
 struct LearnView: View {
     @EnvironmentObject var s: Store
     @State private var route: LearnRoute?
+    @State private var mode = 0
+    @State private var picked = -1
+
+    private var courses: [Course] { LearnContent.courses }
+    private var idx: Int {
+        if picked >= 0 { return picked }
+        return courses.firstIndex { c in c.lessons.contains { s.lessonDone[$0.id] == nil } || s.lessonDone[c.id + "-final"] == nil } ?? 0
+    }
+
+    private func finalTest(_ c: Course) -> Lesson {
+        let qs = Array(c.lessons.flatMap { $0.qs }.shuffled().prefix(6))
+        return Lesson(id: c.id + "-final", title: "Abschlusstest", cards: [], qs: qs)
+    }
+
+    private func isDone(_ c: Course, _ i: Int) -> Bool {
+        i < c.lessons.count ? s.lessonDone[c.lessons[i].id] != nil : s.lessonDone[c.id + "-final"] != nil
+    }
+
+    private func isOpen(_ c: Course, _ i: Int) -> Bool {
+        (0..<i).allSatisfy { isDone(c, $0) }
+    }
+
+    private func open(_ c: Course, _ i: Int) {
+        guard isOpen(c, i) else { return }
+        route = .lesson(i < c.lessons.count ? c.lessons[i] : finalTest(c))
+    }
+
+    private func nextIndex(_ c: Course) -> Int? {
+        (0...c.lessons.count).first { !isDone(c, $0) }
+    }
 
     var body: some View {
-        ZStack {
+        let c = courses[idx]
+        return ZStack {
             BG()
-            ScrollView {
-                VStack(spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Lernen").font(.title.bold())
-                            Text("Kurze Lektionen und Spiele. Alles bringt XP.").foregroundColor(.gray).font(.footnote)
+            VStack(spacing: 10) {
+                topBar(c)
+                HStack(spacing: 8) {
+                    Chip(title: "Lernpfad", selected: mode == 0) { mode = 0 }
+                    Chip(title: "Spiele", selected: mode == 1) { mode = 1 }
+                }.padding(.horizontal, 20)
+                if mode == 0 {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            sessionHeader(c)
+                            pathView(c)
+                            if idx + 1 < courses.count { nextCard(idx + 1) }
                         }
-                        Spacer()
-                        Label("\(s.xp)", systemImage: "bolt.fill").foregroundColor(Theme.cyan).font(.headline)
-                            .padding(.horizontal, 12).padding(.vertical, 8).background(Capsule().fill(Color.white.opacity(0.1)))
+                        .padding(.horizontal, 16).padding(.bottom, 24)
                     }
-                    Text("Spiele").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                    gameCard("Schach", "Spiele gegen die KI in drei Stufen. Sieg bringt 60 XP.", "crown.fill") { route = .chess }
-                    gameCard("Schach-Rätsel", "Setze matt in einem Zug. \(s.puzzleDone.count) von \(Puzzles.all.count) gelöst.", "puzzlepiece.fill") { route = .puzzles }
-                    Text("Kurse").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                    ForEach(LearnContent.courses) { c in courseCard(c) }
+                } else {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            gameCard("Schach", "Spiele gegen die KI in drei Stufen. Sieg bringt 60 XP.", "crown.fill") { route = .chess }
+                            gameCard("Schach-Rätsel", "Setze matt in einem Zug. \(s.puzzleDone.count) von \(Puzzles.all.count) gelöst.", "puzzlepiece.fill") { route = .puzzles }
+                        }.padding(20)
+                    }
                 }
-                .padding(20)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if mode == 0 {
+                Button {
+                    if let n = nextIndex(c) { open(c, n) } else if idx + 1 < courses.count { picked = idx + 1 }
+                } label: {
+                    Text(nextIndex(c) != nil ? "Weiter lernen" : (idx + 1 < courses.count ? "Nächster Kurs" : "Alles geschafft"))
+                        .font(.headline).foregroundColor(.black).frame(maxWidth: .infinity).padding(.vertical, 17)
+                        .background(Capsule().fill(Color(red: 0.95, green: 0.95, blue: 1.0)))
+                        .shadow(color: Color.white.opacity(0.15), radius: 10, y: 4)
+                }
+                .buttonStyle(.plain).padding(.horizontal, 20).padding(.bottom, 6)
             }
         }
         .fullScreenCover(item: $route) { r in
@@ -186,6 +256,114 @@ struct LearnView: View {
             case .puzzles: PuzzleView()
             }
         }
+    }
+
+    private func topBar(_ c: Course) -> some View {
+        HStack {
+            Menu {
+                ForEach(0..<courses.count, id: \.self) { i in Button(courses[i].title) { picked = i } }
+            } label: {
+                Image(systemName: "line.3.horizontal").font(.title3.weight(.semibold)).foregroundColor(.white).padding(10)
+            }
+            Spacer()
+            Text(c.title).font(.headline).lineLimit(1)
+            Spacer()
+            Label("\(s.xp)", systemImage: "bolt.fill").font(.headline).foregroundColor(Color(red: 0.35, green: 0.78, blue: 0.55))
+                .padding(.trailing, 10)
+        }
+        .padding(.horizontal, 10).padding(.top, 4)
+    }
+
+    private func sessionHeader(_ c: Course) -> some View {
+        let total = c.lessons.count + 1
+        let green = Color(red: 0.35, green: 0.78, blue: 0.55)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Kurs \(idx + 1) von \(courses.count)").font(.footnote.weight(.semibold)).foregroundColor(Color.white.opacity(0.55))
+                    Text(c.sub).font(.title3.bold())
+                }
+                Spacer()
+                Image(systemName: c.icon).font(.title2).foregroundColor(.white)
+            }
+            HStack(spacing: 6) {
+                ForEach(0..<total, id: \.self) { k in
+                    Capsule().fill(isDone(c, k) ? green : green.opacity(0.18)).frame(height: 7)
+                }
+            }
+        }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(red: 0.07, green: 0.16, blue: 0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(green.opacity(0.25), lineWidth: 1))
+    }
+
+    private func pathView(_ c: Course) -> some View {
+        let n = c.lessons.count + 1
+        let rowH: CGFloat = 132
+        let cur = nextIndex(c)
+        return GeometryReader { g in
+            let w = g.size.width
+            let pts: [CGPoint] = (0..<n).map { i in
+                CGPoint(x: w / 2 + CGFloat(sin(Double(i) * 1.15 + 0.6)) * (w * 0.24), y: CGFloat(i) * rowH + 74)
+            }
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: pts[0].x, y: 0))
+                    var a = CGPoint(x: pts[0].x, y: 0)
+                    for b in pts {
+                        p.addCurve(to: b, control1: CGPoint(x: a.x, y: (a.y + b.y) / 2), control2: CGPoint(x: b.x, y: (a.y + b.y) / 2))
+                        a = b
+                    }
+                }
+                .stroke(Color.black.opacity(0.5), style: StrokeStyle(lineWidth: 118, lineCap: .round, lineJoin: .round))
+                ForEach(0..<n, id: \.self) { i in
+                    node(c, i, current: cur == i).position(pts[i])
+                }
+            }
+        }
+        .frame(height: CGFloat(n) * rowH + 70)
+    }
+
+    private func node(_ c: Course, _ i: Int, current: Bool) -> some View {
+        let done = isDone(c, i)
+        let unlocked = isOpen(c, i)
+        let isTest = i == c.lessons.count
+        let green = Color(red: 0.35, green: 0.78, blue: 0.55)
+        return Button { open(c, i) } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle().fill(done ? Color(red: 0.72, green: 0.52, blue: 0.2) : (unlocked ? Color(red: 0.22, green: 0.55, blue: 0.4) : Color(red: 0.06, green: 0.13, blue: 0.1)))
+                        .frame(width: 84, height: 84).offset(y: 6)
+                    Circle().fill(done ? LinearGradient(colors: [Color(red: 0.98, green: 0.84, blue: 0.4), Color(red: 0.9, green: 0.68, blue: 0.28)], startPoint: .top, endPoint: .bottom)
+                                  : LinearGradient(colors: [unlocked ? green : Color(red: 0.08, green: 0.17, blue: 0.13)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 84, height: 84)
+                    if current { Circle().stroke(Color.white.opacity(0.4), lineWidth: 5).frame(width: 102, height: 102) }
+                    Image(systemName: done ? "checkmark" : (isTest ? "trophy.fill" : "doc.text.fill"))
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundColor(done ? Color(red: 0.3, green: 0.2, blue: 0.05) : (unlocked ? Color(red: 0.05, green: 0.2, blue: 0.14) : Color(red: 0.2, green: 0.4, blue: 0.3).opacity(0.7)))
+                    if current { Mascot().offset(x: 60, y: 10) }
+                }
+                Text(isTest ? "Abschlusstest" : c.lessons[i].title).font(.caption.weight(.semibold))
+                    .foregroundColor(unlocked ? .white : Color.white.opacity(0.35)).lineLimit(1).frame(width: 130)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!unlocked)
+    }
+
+    private func nextCard(_ k: Int) -> some View {
+        Button { picked = k } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Kurs \(k + 1) | Als Nächstes").font(.footnote.weight(.semibold)).foregroundColor(Color.white.opacity(0.55))
+                    Text(courses[k].title).font(.title3.bold()).foregroundColor(.white)
+                }
+                Spacer()
+                Image(systemName: courses[k].icon).font(.title2).foregroundColor(.white)
+            }
+            .padding(18)
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(red: 0.08, green: 0.1, blue: 0.25)))
+        }.buttonStyle(.plain)
     }
 
     private func gameCard(_ title: String, _ sub: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
@@ -202,41 +380,6 @@ struct LearnView: View {
                 }
             }
         }.buttonStyle(.plain)
-    }
-
-    private func courseCard(_ c: Course) -> some View {
-        let done = c.lessons.filter { s.lessonDone[$0.id] != nil }.count
-        return Card {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Image(systemName: c.icon).font(.title3).foregroundStyle(Theme.glow).frame(width: 36)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.title).font(.headline)
-                        Text(c.sub).font(.footnote).foregroundColor(.gray)
-                    }
-                    Spacer()
-                    Text("\(done)/\(c.lessons.count)").font(.footnote.weight(.bold)).foregroundColor(Theme.cyan)
-                }
-                ForEach(Array(c.lessons.enumerated()), id: \.element.id) { i, l in
-                    let finished = s.lessonDone[l.id] != nil
-                    let open = i == 0 || s.lessonDone[c.lessons[i - 1].id] != nil
-                    Button { route = .lesson(l) } label: {
-                        HStack(spacing: 12) {
-                            ZStack {
-                                Circle().fill(finished ? Theme.cyan : Color.white.opacity(0.1)).frame(width: 34, height: 34)
-                                Image(systemName: finished ? "checkmark" : (open ? "play.fill" : "lock.fill"))
-                                    .font(.caption.bold()).foregroundColor(finished ? .black : .gray)
-                            }
-                            Text(l.title).foregroundColor(open ? .white : .gray)
-                            Spacer()
-                            Text(finished ? "Wiederholen" : "+\(15 + l.qs.count * 5) XP").font(.caption).foregroundColor(.gray)
-                        }
-                        .padding(10).background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
-                    }
-                    .buttonStyle(.plain).disabled(!open)
-                }
-            }
-        }
     }
 }
 
