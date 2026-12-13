@@ -6,49 +6,44 @@ import UserNotifications
 
 // MARK: - AR-Tresor
 
-/// Tresor-Box 2.0: Metall-Sockel, Glaswände, leuchtende Kanten, Eck-Pylonen, Scan-Strahl, Pulswellen und ein Deckel, der sich schließt
+enum VDim { static let w: Float = 0.12, h: Float = 0.09, d: Float = 0.20 }
+
+/// Tresor-Box im PhoneVault-Stil: klare weiße Kanten, leicht durchsichtige Flächen, Schloss an der Rückwand, Deckel schließt beim Versiegeln
 func makeVault() -> ModelEntity {
-    let w: Float = 0.11, h: Float = 0.055, d: Float = 0.19, t: Float = 0.0025
-    func unlit(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> UnlitMaterial { UnlitMaterial(color: UIColor(red: r, green: g, blue: b, alpha: a)) }
-    let edge = unlit(0.85, 0.92, 1.0, 1)
-    let glass = unlit(0.7, 0.85, 1.0, 0.10)
-    let root = ModelEntity(mesh: MeshResource.generateBox(size: [w, h, d], cornerRadius: 0.004), materials: [unlit(0.6, 0.75, 1.0, 0.05)])
-    func add(_ name: String, _ mesh: MeshResource, _ mat: RealityKit.Material, _ p: SIMD3<Float>) {
-        let e = ModelEntity(mesh: mesh, materials: [mat]); e.name = name; e.position = p; root.addChild(e)
+    let w = VDim.w, h = VDim.h, d = VDim.d, t: Float = 0.0032
+    func white(_ a: CGFloat) -> UnlitMaterial { UnlitMaterial(color: UIColor(white: 1, alpha: a)) }
+    let root = ModelEntity(mesh: MeshResource.generateBox(size: [w, h, d], cornerRadius: 0.003), materials: [white(0.07)])
+    func add(_ name: String, _ mesh: MeshResource, _ mat: RealityKit.Material, _ p: SIMD3<Float>, to parent: Entity? = nil) {
+        let e = ModelEntity(mesh: mesh, materials: [mat]); e.name = name; e.position = p
+        (parent ?? root).addChild(e)
     }
-    add("base", MeshResource.generateBox(size: [w + 0.03, 0.008, d + 0.03], cornerRadius: 0.003),
-        SimpleMaterial(color: UIColor(white: 0.08, alpha: 1), roughness: 0.25, isMetallic: true), [0, -h / 2 + 0.004, 0])
-    add("floor", MeshResource.generateBox(size: [w * 0.92, 0.0008, d * 0.92]), unlit(0.75, 0.88, 1, 0.35), [0, -h / 2 + 0.0085, 0])
-    add("wf", MeshResource.generateBox(size: [w, h, 0.0015]), glass, [0, 0, d / 2])
-    add("wb", MeshResource.generateBox(size: [w, h, 0.0015]), glass, [0, 0, -d / 2])
-    add("wl", MeshResource.generateBox(size: [0.0015, h, d]), glass, [-w / 2, 0, 0])
-    add("wr", MeshResource.generateBox(size: [0.0015, h, d]), glass, [w / 2, 0, 0])
+    // Kontaktschatten und Boden
+    add("shadow", MeshResource.generateBox(size: [w + 0.03, 0.0004, d + 0.03]), UnlitMaterial(color: UIColor(white: 0, alpha: 0.22)), [0, -h / 2 + 0.0002, 0])
+    add("floor", MeshResource.generateBox(size: [w - 0.004, 0.0008, d - 0.004]), white(0.10), [0, -h / 2 + 0.001, 0])
+    // zwölf Kanten, leicht abgerundet
     for a: Float in [-1, 1] { for b: Float in [-1, 1] {
-        add("e", MeshResource.generateBox(size: [w, t, t]), edge, [0, a * h / 2, b * d / 2])
-        add("e", MeshResource.generateBox(size: [t, h, t]), edge, [a * w / 2, 0, b * d / 2])
-        add("e", MeshResource.generateBox(size: [t, t, d]), edge, [a * w / 2, b * h / 2, 0])
+        add("e", MeshResource.generateBox(size: [w + t, t, t], cornerRadius: t / 2), white(0.95), [0, a * h / 2, b * d / 2])
+        add("e", MeshResource.generateBox(size: [t, h + t, t], cornerRadius: t / 2), white(0.95), [a * w / 2, 0, b * d / 2])
+        add("e", MeshResource.generateBox(size: [t, t, d + t], cornerRadius: t / 2), white(0.95), [a * w / 2, b * h / 2, 0])
     } }
-    var k = 0
-    for a: Float in [-1, 1] { for b: Float in [-1, 1] {
-        add("pyl\(k)", MeshResource.generateSphere(radius: 0.006), unlit(1, 1, 1, 1), [a * w / 2, h / 2, b * d / 2]); k += 1
-    } }
-    add("scan", MeshResource.generateBox(size: [w * 0.96, 0.0012, d * 0.96]), unlit(0.8, 0.92, 1, 0.45), [0, 0, 0])
-    for i in 0..<2 {
-        let r = Entity(); r.name = "rip\(i)"; r.position = [0, -h / 2 + 0.009, 0]
-        let m = unlit(0.8, 0.92, 1, 0.6)
-        for s: Float in [-1, 1] {
-            let fb = ModelEntity(mesh: MeshResource.generateBox(size: [w * 0.9, 0.0008, 0.0012]), materials: [m]); fb.position = [0, 0, s * d * 0.45]; r.addChild(fb)
-            let lr = ModelEntity(mesh: MeshResource.generateBox(size: [0.0012, 0.0008, d * 0.9]), materials: [m]); lr.position = [s * w * 0.45, 0, 0]; r.addChild(lr)
-        }
-        root.addChild(r)
-    }
-    let lid = Entity(); lid.name = "lid"; lid.position = [0, h / 2 + 0.10, 0]
-    let plate = ModelEntity(mesh: MeshResource.generateBox(size: [w + 0.004, 0.003, d + 0.004], cornerRadius: 0.001), materials: [unlit(0.8, 0.9, 1, 0.22)])
-    lid.addChild(plate)
+    // Innenkante am Boden
+    let ins: Float = 0.01
     for s: Float in [-1, 1] {
-        let fb = ModelEntity(mesh: MeshResource.generateBox(size: [w + 0.004, 0.003, t]), materials: [edge]); fb.position = [0, 0.0015, s * (d + 0.004) / 2]; lid.addChild(fb)
-        let lr = ModelEntity(mesh: MeshResource.generateBox(size: [t, 0.003, d + 0.004]), materials: [edge]); lr.position = [s * (w + 0.004) / 2, 0.0015, 0]; lid.addChild(lr)
+        add("in", MeshResource.generateBox(size: [w - 2 * ins, 0.0016, 0.0016]), white(0.45), [0, -h / 2 + 0.002, s * (d / 2 - ins)])
+        add("in", MeshResource.generateBox(size: [0.0016, 0.0016, d - 2 * ins]), white(0.45), [s * (w / 2 - ins), -h / 2 + 0.002, 0])
     }
+    // Schloss an der Rückwand
+    let lock = Entity(); lock.name = "lock"; lock.position = [0, h * 0.10, -d / 2 + 0.004]
+    root.addChild(lock)
+    add("lb", MeshResource.generateBox(size: [0.026, 0.020, 0.003], cornerRadius: 0.004), white(0.92), [0, -0.004, 0], to: lock)
+    add("lk", MeshResource.generateBox(size: [0.004, 0.007, 0.0035]), UnlitMaterial(color: UIColor(white: 0.1, alpha: 0.7)), [0, -0.004, 0.0004], to: lock)
+    add("ls1", MeshResource.generateBox(size: [0.0036, 0.011, 0.003], cornerRadius: 0.0012), white(0.92), [-0.0075, 0.0095, 0], to: lock)
+    add("ls2", MeshResource.generateBox(size: [0.0036, 0.011, 0.003], cornerRadius: 0.0012), white(0.92), [0.0075, 0.0095, 0], to: lock)
+    add("ls3", MeshResource.generateBox(size: [0.0186, 0.0036, 0.003], cornerRadius: 0.0012), white(0.92), [0, 0.0148, 0], to: lock)
+    // Deckel, schwebt offen und schließt beim Versiegeln
+    let lid = Entity(); lid.name = "lid"; lid.position = [0, h / 2 + 0.12, 0]
+    let plate = ModelEntity(mesh: MeshResource.generateBox(size: [w, 0.0015, d]), materials: [white(0.16)])
+    lid.addChild(plate)
     root.addChild(lid)
     root.position.y = h / 2
     root.collision = CollisionComponent(shapes: [.generateBox(size: [w, h, d])])
@@ -110,18 +105,10 @@ struct ARBox: UIViewRepresentable {
         // Dauerhafte Prüfung: liegt das Handy (Kamera) am platzierten Tresor?
         func session(_ session: ARSession, didUpdate frame: ARFrame) {
             guard let m = vault else { return }
-            let tt = Float(frame.timestamp)
-            if let scanE = parts["scan"] { scanE.position.y = sinf(tt * 1.6) * 0.022 }
-            for i in 0..<2 {
-                if let r = parts["rip\(i)"] { let ph = (tt * 0.6 + Float(i) * 0.5).truncatingRemainder(dividingBy: 1); r.scale = [1 + ph * 0.45, 1, 1 + ph * 0.45] }
-            }
-            for i in 0..<4 {
-                if let pyl = parts["pyl\(i)"] { let kk = 1 + 0.3 * sinf(tt * 3 + Float(i)); pyl.scale = [kk, kk, kk] }
-            }
             let t = frame.camera.transform.columns.3
             let vp = m.position(relativeTo: nil)
             let sc = max(0.5, m.scale(relativeTo: nil).x)
-            let dx = t.x - vp.x, dz = t.z - vp.z, dy = t.y - (vp.y - 0.025 * sc)
+            let dx = t.x - vp.x, dz = t.z - vp.z, dy = t.y - (vp.y - VDim.h / 2 * sc)
             let inside = (dx * dx + dz * dz).squareRoot() < 0.16 * sc && dy > -0.06 && dy < 0.14
             var tracking = false
             if case .normal = frame.camera.trackingState { tracking = true }
@@ -135,10 +122,21 @@ struct ARBox: UIViewRepresentable {
         func setSealed(_ s: Bool) {
             guard s != sealedNow, let lid = parts["lid"], let m = vault else { return }
             sealedNow = s
-            let y: Float = s ? 0.0295 : 0.1275
+            let y: Float = s ? VDim.h / 2 + 0.0008 : VDim.h / 2 + 0.12
             lid.move(to: RealityKit.Transform(scale: [1, 1, 1], rotation: lid.orientation, translation: [0, y, 0]),
                      relativeTo: m, duration: s ? 0.45 : 0.6, timingFunction: s ? .easeIn : .easeOut)
-            if s { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { Feedback.impact(.heavy) } }
+            if s {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) {
+                    Feedback.impact(.heavy)
+                    Sound.shared.play(.seal)
+                    if let lk = self.parts["lock"] {
+                        lk.move(to: RealityKit.Transform(scale: [1.3, 1.3, 1.3], rotation: lk.orientation, translation: lk.position), relativeTo: lk.parent, duration: 0.15, timingFunction: .easeOut)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                            lk.move(to: RealityKit.Transform(scale: [1, 1, 1], rotation: lk.orientation, translation: lk.position), relativeTo: lk.parent, duration: 0.25, timingFunction: .easeInOut)
+                        }
+                    }
+                }
+            }
         }
 
         @objc func tap(_ g: UITapGestureRecognizer) {

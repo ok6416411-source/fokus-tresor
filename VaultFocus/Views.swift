@@ -370,6 +370,7 @@ struct SettingsView: View {
     @ObservedObject private var st = ScreenTime.shared
     @ObservedObject private var acc = AccountStore.shared
     @State private var showPrivacy = false
+    @AppStorage("sound_force") private var soundForce = false
     @State private var showPicker = false
     @State private var ask = false
 
@@ -426,6 +427,8 @@ struct SettingsView: View {
             VStack(spacing: 6) {
                 Toggle("Sounds", isOn: $s.soundOn).tint(Theme.cyan)
                 Toggle("Vibration", isOn: $s.hapticOn).tint(Theme.cyan)
+                Toggle("Sounds auch im Stumm-Modus", isOn: $soundForce).tint(Theme.cyan)
+                    .onChange(of: soundForce) { _ in Sound.shared.applyCategory() }
                 Toggle("Erinnerung alle 1,5 Std bis zum Tagesziel", isOn: $s.remindOn).tint(Theme.cyan)
             }
         }
