@@ -11,14 +11,21 @@ enum VDim { static let w: Float = 0.12, h: Float = 0.09, d: Float = 0.20 }
 /// Tresor-Box im PhoneVault-Stil: klare weiße Kanten, leicht durchsichtige Flächen, Schloss an der Rückwand, Deckel schließt beim Versiegeln
 func makeVault() -> ModelEntity {
     let w = VDim.w, h = VDim.h, d = VDim.d, t: Float = 0.0032
-    func white(_ a: CGFloat) -> UnlitMaterial { UnlitMaterial(color: UIColor(white: 1, alpha: a)) }
+    // Transparenz muss bei RealityKit ueber blending gesetzt werden, die Farb-Alpha allein wird ignoriert
+    func white(_ a: CGFloat) -> UnlitMaterial {
+        var m = UnlitMaterial(color: UIColor.white)
+        if a < 0.99 { m.blending = .transparent(opacity: .init(floatLiteral: Float(a))) }
+        return m
+    }
     let root = ModelEntity(mesh: MeshResource.generateBox(size: [w, h, d], cornerRadius: 0.003), materials: [white(0.07)])
     func add(_ name: String, _ mesh: MeshResource, _ mat: RealityKit.Material, _ p: SIMD3<Float>, to parent: Entity? = nil) {
         let e = ModelEntity(mesh: mesh, materials: [mat]); e.name = name; e.position = p
         (parent ?? root).addChild(e)
     }
     // Kontaktschatten und Boden
-    add("shadow", MeshResource.generateBox(size: [w + 0.03, 0.0004, d + 0.03]), UnlitMaterial(color: UIColor(white: 0, alpha: 0.22)), [0, -h / 2 + 0.0002, 0])
+    var shadowMat = UnlitMaterial(color: UIColor.black)
+    shadowMat.blending = .transparent(opacity: .init(floatLiteral: 0.22))
+    add("shadow", MeshResource.generateBox(size: [w + 0.03, 0.0004, d + 0.03]), shadowMat, [0, -h / 2 + 0.0002, 0])
     add("floor", MeshResource.generateBox(size: [w - 0.004, 0.0008, d - 0.004]), white(0.10), [0, -h / 2 + 0.001, 0])
     // zwölf Kanten, leicht abgerundet
     for a: Float in [-1, 1] { for b: Float in [-1, 1] {
@@ -36,7 +43,7 @@ func makeVault() -> ModelEntity {
     let lock = Entity(); lock.name = "lock"; lock.position = [0, h * 0.10, -d / 2 + 0.004]
     root.addChild(lock)
     add("lb", MeshResource.generateBox(size: [0.026, 0.020, 0.003], cornerRadius: 0.004), white(0.92), [0, -0.004, 0], to: lock)
-    add("lk", MeshResource.generateBox(size: [0.004, 0.007, 0.0035]), UnlitMaterial(color: UIColor(white: 0.1, alpha: 0.7)), [0, -0.004, 0.0004], to: lock)
+    add("lk", MeshResource.generateBox(size: [0.004, 0.007, 0.0035]), UnlitMaterial(color: UIColor(white: 0.1, alpha: 1)), [0, -0.004, 0.0004], to: lock)
     add("ls1", MeshResource.generateBox(size: [0.0036, 0.011, 0.003], cornerRadius: 0.0012), white(0.92), [-0.0075, 0.0095, 0], to: lock)
     add("ls2", MeshResource.generateBox(size: [0.0036, 0.011, 0.003], cornerRadius: 0.0012), white(0.92), [0.0075, 0.0095, 0], to: lock)
     add("ls3", MeshResource.generateBox(size: [0.0186, 0.0036, 0.003], cornerRadius: 0.0012), white(0.92), [0, 0.0148, 0], to: lock)
